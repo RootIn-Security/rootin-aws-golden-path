@@ -13,6 +13,14 @@ on:
         description: Turn on the web application firewall
         type: boolean
         default: false
+      monitoring:
+        description: Turn on SLO alerts and the dashboard
+        type: boolean
+        default: false
+      digest:
+        description: Image to deploy, as sha256:... Empty means the newest. Use it to go back to an older release.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -34,7 +42,7 @@ jobs:
       ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
       TF_IN_AUTOMATION: "true"
       TF_VAR_region: ${{ vars.AWS_REGION }}
-      TF_VAR_overrides: '{"waf_enabled":${{ inputs.waf }}}'
+      TF_VAR_overrides: '{"waf_enabled":${{ inputs.waf }},"monitoring_enabled":${{ inputs.monitoring }}}'
       TF_VAR_permissions_boundary_arn: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:policy/golden-path-app-boundary
     defaults:
       run:
@@ -64,8 +72,14 @@ jobs:
             -backend-config="region=$AWS_REGION"
       - name: Verify the image signature
         if: inputs.action == 'deploy'
+        env:
+          DIGEST: ${{ inputs.digest }}
         run: |
           image=$(bash ../../scripts/latest-image.sh)
+          if [ -n "$DIGEST" ]; then
+            [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest must look like sha256:<64 hex characters>" >&2; exit 1; }
+            image="${image%@*}@$DIGEST"
+          fi
           aws ecr get-login-password | docker login --username AWS --password-stdin "${image%%/*}"
           cosign verify "$image" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
@@ -73,7 +87,10 @@ jobs:
           echo "TF_VAR_image=$image" >> "$GITHUB_ENV"
       - name: Plan
         if: inputs.action == 'deploy'
+        env:
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
+          if [ -n "$ALERT_EMAIL" ]; then export TF_VAR_alert_email="$ALERT_EMAIL"; fi
           terraform plan -input=false -out=tfplan
           terraform show -json tfplan > plan.json
           conftest test --policy ../../policy plan.json

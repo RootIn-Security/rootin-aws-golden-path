@@ -112,6 +112,7 @@ variable "overrides" {
     deletion_protection   = optional(bool)
     waf_enabled           = optional(bool)
     waf_rate_limit        = optional(number)
+    monitoring_enabled    = optional(bool)
   })
   default = {}
 }
@@ -126,4 +127,26 @@ variable "permissions_boundary_arn" {
   description = "Policy that caps what the roles created here can ever do. Null for none."
   type        = string
   default     = null
+}
+
+variable "alert_email" {
+  description = "Receives alerts. AWS sends a confirmation email first."
+  type        = string
+  default     = null
+}
+
+variable "slo" {
+  description = "Service level objectives over 30 days. See modules/monitoring."
+  type = object({
+    availability = optional(number, 99.9)
+    latency      = optional(number, 95)
+    latency_ms   = optional(number, 500)
+  })
+  default = {}
+}
+
+variable "runbook_url" {
+  description = "Folder that holds your copy of the runbooks. Alerts link to it."
+  type        = string
+  default     = "https://github.com/RootIn-Security/rootin-aws-golden-path/blob/main/docs/runbooks"
 }

@@ -15,11 +15,12 @@ Terraform modules and CI/CD workflows for small teams that handle sensitive data
 - **Security:** a database password that never enters Terraform state, HTTPS, read-only containers, an app role that starts with no permissions
 - **Edge protection:** AWS WAF with managed rules and a per-IP rate limit, on by default in `standard`
 - **Delivery:** GitHub Actions with no stored AWS keys; images scanned, signed and deployed by digest
+- **Reliability:** SLOs, burn-rate alerts, a dashboard and [runbooks](docs/runbooks/README.md), on by default in `standard`
 - **Cost control:** a budget alarm, and a `dev` profile without NAT gateways
 
 **Planned**
 
-- **Reliability:** SLOs, burn-rate alerts, dashboards, runbooks and a tested restore
+- **Reliability:** a tested restore, load tests and failure tests
 - **Security:** load balancer access logs and the `regulated` profile
 
 ## How it works
@@ -127,8 +128,29 @@ github_repository = { owner = "<owner>", owner_id = 123, name = "<name>", id = 4
 
 Then set the repository variable `AWS_REGION` and the secret `AWS_ACCOUNT_ID`. The account ID is not a credential; storing it as a secret keeps it out of public logs.
 
+## Service level objectives
+
+The defaults, measured over 30 days at the load balancer:
+
+| Objective | Target | Error budget |
+|---|---|---|
+| Availability | 99.9% of requests without a server error | About 43 minutes of full outage |
+| Latency | 95% of responses start within 500 ms | 5% may be slower |
+
+Alerts follow how fast the budget is being used, not single errors. Each needs a long and a short window to agree, so a brief spike does not page anyone and an alert clears soon after the fix.
+
+| Alert | Fires when | Means |
+|---|---|---|
+| Fast burn | 2% of the budget is gone in 1 hour, and still burning over the last 5 minutes | Act now |
+| Slow burn | 5% is gone in 6 hours, and still burning over the last 30 minutes | Act today |
+
+You also hear about failed releases, database events, and having no healthy task. Every alert links to a runbook. Set `alert_email` on the module, or the `ALERT_EMAIL` secret for the pipeline, and confirm the email AWS sends.
+
+Change the targets with `slo = { availability = 99.5, latency_ms = 300 }`.
+
 ## Known limits
 
+- Alerts ignore windows with fewer than 5 bad requests, so apps with very little traffic may not page on errors.
 - The scan fails only on vulnerabilities that have a fix. Unfixed ones are not reported as failures.
 - Signatures are recorded in the public Sigstore log, with the repository and workflow name.
 - Anyone who can push to `main` can deploy. Protect the branch.

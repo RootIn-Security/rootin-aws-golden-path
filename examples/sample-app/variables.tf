@@ -32,3 +32,8 @@ variable "permissions_boundary_arn" {
   type        = string
   default     = null
 }
+
+variable "alert_email" {
+  type    = string
+  default = null
+}
