@@ -142,6 +142,8 @@ Then set the repository variable `AWS_REGION` and the secret `AWS_ACCOUNT_ID`. T
 |---|---|
 | New `dev` environment, `terraform apply` to healthy app | 11 min 35 s, of which the database took 10 min 24 s (one run, us-east-2, 2026-12-28) |
 | Teardown of `dev` with one command | 4 min 39 s, all 50 resources (one run, us-east-2, 2026-12-28) |
+| Deploy from GitHub Actions with WAF: signature check to passing smoke test | 11 min 33 s, 54 resources (one run, us-east-2, 2026-12-28) |
+| WAF on the live app | Blocked script injection, path traversal and Log4j requests; allowed normal traffic and a 10 KB upload |
 | Scale-out under load | Not measured yet |
 | Task killed under load: failed requests | Not measured yet |
 | Bad release: time to roll back | Not measured yet |
