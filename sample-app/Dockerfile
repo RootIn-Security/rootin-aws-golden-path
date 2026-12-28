@@ -6,7 +6,8 @@ RUN apk upgrade --no-cache
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# The running app does not need pip, and pip bundles libraries that need patching.
+RUN pip install --no-cache-dir -r requirements.txt && python -m pip uninstall --yes pip
 
 # Lets the app verify the database's certificate.
 ADD --chmod=444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem rds-ca.pem

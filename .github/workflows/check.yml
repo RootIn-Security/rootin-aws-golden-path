@@ -35,11 +35,7 @@ jobs:
       - name: Terraform format
         run: terraform fmt -check -recursive -diff
       - name: Terraform validate and test
-        env:
-          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tf-plugins
-          TF_PLUGIN_CACHE_MAY_BREAK_DEPENDENCY_LOCK_FILE: "true"
         run: |
-          mkdir -p "$TF_PLUGIN_CACHE_DIR"
           for dir in modules/* bootstrap examples/sample-app; do
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false
