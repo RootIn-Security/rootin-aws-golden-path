@@ -53,6 +53,11 @@ run "standard_survives_an_az" {
     condition     = output.settings.waf_enabled
     error_message = "standard must have a WAF."
   }
+
+  assert {
+    condition     = length(module.monitoring) == 1
+    error_message = "standard must be monitored."
+  }
 }
 
 run "works_without_a_database" {

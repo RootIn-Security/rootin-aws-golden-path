@@ -23,3 +23,7 @@ output "settings" {
   description = "Profile values in effect after overrides."
   value       = local.settings
 }
+
+output "dashboard_url" {
+  value = one(module.monitoring[*].dashboard_url)
+}

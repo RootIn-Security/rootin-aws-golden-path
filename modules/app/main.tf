@@ -3,6 +3,7 @@ locals {
     dev = {
       nat_enabled           = false
       waf_enabled           = false
+      monitoring_enabled    = false
       waf_rate_limit        = 2000
       flow_logs_enabled     = false
       container_insights    = false
@@ -22,6 +23,7 @@ locals {
     standard = {
       nat_enabled           = true
       waf_enabled           = true
+      monitoring_enabled    = true
       waf_rate_limit        = 2000
       flow_logs_enabled     = true
       container_insights    = true
@@ -144,4 +146,21 @@ module "service" {
     aws_vpc_security_group_egress_rule.task_internet,
     aws_vpc_security_group_egress_rule.task_database,
   ]
+}
+
+module "monitoring" {
+  source = "../monitoring"
+  count  = local.settings.monitoring_enabled ? 1 : 0
+
+  name                = local.name
+  alert_email         = var.alert_email
+  slo                 = var.slo
+  runbook_url         = var.runbook_url
+  load_balancer       = module.service.load_balancer_arn_suffix
+  target_group        = module.service.target_group_arn_suffix
+  cluster_name        = module.service.cluster_name
+  service_name        = module.service.service_name
+  service_arn         = module.service.service_arn
+  database_enabled    = var.database
+  database_identifier = one(module.database[*].identifier)
 }

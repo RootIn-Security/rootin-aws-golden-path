@@ -38,8 +38,13 @@ module "app" {
 
   overrides                = var.overrides
   permissions_boundary_arn = var.permissions_boundary_arn
+  alert_email              = var.alert_email
 }
 
 output "url" {
   value = module.app.url
+}
+
+output "dashboard_url" {
+  value = module.app.dashboard_url
 }

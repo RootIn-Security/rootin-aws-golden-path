@@ -23,3 +23,7 @@ output "password_value_from" {
   description = "ECS secret reference pinned to one version, so a rotation rolls the tasks."
   value       = "${aws_secretsmanager_secret.password.arn}:::${aws_secretsmanager_secret_version.password.version_id}"
 }
+
+output "identifier" {
+  value = aws_db_instance.this.identifier
+}
