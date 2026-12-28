@@ -1,0 +1,3 @@
+bucket = "golden-path-tfstate-<account-id>-us-east-1"
+key    = "sample-app/dev.tfstate"
+region = "us-east-1"

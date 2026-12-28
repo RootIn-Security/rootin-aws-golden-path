@@ -1,0 +1,36 @@
+package main
+
+import rego.v1
+
+digest := "example.com/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+plan(type, actions, after) := {
+	"variables": {"image": {"value": digest}},
+	"resource_changes": [{"address": "x", "type": type, "change": {"actions": actions, "after": after, "after_unknown": {}}}],
+}
+
+good_db := {"publicly_accessible": false, "storage_encrypted": true}
+
+test_good_database if count(deny) == 0 with input as plan("aws_db_instance", ["create"], good_db)
+
+test_public_database if count(deny) == 1 with input as plan("aws_db_instance", ["create"], {"publicly_accessible": true, "storage_encrypted": true})
+
+test_unencrypted_database if count(deny) == 1 with input as plan("aws_db_instance", ["create"], {"publicly_accessible": false})
+
+test_replaced_database if count(deny) == 1 with input as plan("aws_db_instance", ["delete", "create"], good_db)
+
+test_deleted_database if count(deny) == 1 with input as plan("aws_db_instance", ["delete"], null)
+
+test_https_open if count(deny) == 0 with input as plan("aws_vpc_security_group_ingress_rule", ["create"], {"cidr_ipv4": "0.0.0.0/0", "from_port": 443, "to_port": 443})
+
+test_ssh_open if count(deny) == 1 with input as plan("aws_vpc_security_group_ingress_rule", ["create"], {"cidr_ipv4": "0.0.0.0/0", "from_port": 22, "to_port": 22})
+
+test_port_range_open_ipv6 if count(deny) == 1 with input as plan("aws_vpc_security_group_ingress_rule", ["create"], {"cidr_ipv6": "::/0", "from_port": 80, "to_port": 443})
+
+test_all_ports_open if count(deny) == 1 with input as plan("aws_vpc_security_group_ingress_rule", ["create"], {"cidr_ipv4": "0.0.0.0/0", "ip_protocol": "-1"})
+
+test_role_with_boundary if count(deny) == 0 with input as plan("aws_iam_role", ["create"], {"permissions_boundary": "arn:aws:iam::1:policy/b"})
+
+test_role_without_boundary if count(deny) == 1 with input as plan("aws_iam_role", ["create"], {"permissions_boundary": null})
+
+test_image_by_tag if count(deny) == 1 with input as {"variables": {"image": {"value": "example.com/app:v1"}}, "resource_changes": []}

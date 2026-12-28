@@ -1,0 +1,64 @@
+name: Image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - sample-app/**
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image
+
+jobs:
+  publish:
+    name: Build, scan, push and sign
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      REGISTRY: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+      # Tags cannot be overwritten, so a rerun needs a new one.
+      TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/install-tool.sh trivy
+      - name: Build
+        run: docker build --pull --build-arg APP_VERSION="${GITHUB_SHA::7}" -t "$REGISTRY/sample-app:$TAG" sample-app
+      - name: Fail on high or critical vulnerabilities that have a fix
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$REGISTRY/sample-app:$TAG"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      # Credentials arrive only after the build and scan, and can do nothing but push this image.
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/golden-path-github-deploy
+          mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+            {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:ListImageReferrers","ecr:PutImage","ecr:UploadLayerPart"],
+            "Resource":"arn:aws:ecr:${{ vars.AWS_REGION }}:${{ secrets.AWS_ACCOUNT_ID }}:repository/sample-app"}]}
+      - name: Push and sign
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          docker push "$REGISTRY/sample-app:$TAG"
+          digest=$(aws ecr describe-images --repository-name sample-app --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          # Keyless: the signature proves this workflow on main built the image. There is no key to steal.
+          cosign sign --yes "$REGISTRY/sample-app@$digest"
+          cosign verify "$REGISTRY/sample-app@$digest" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/image.yml@refs/heads/main" > /dev/null
+          echo "Pushed and signed \`$digest\`" >> "$GITHUB_STEP_SUMMARY"

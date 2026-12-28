@@ -1,0 +1,93 @@
+name: Deploy dev
+
+# Manual, because a running environment costs money.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Destroy deletes the database and its data
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+      waf:
+        description: Turn on the web application firewall
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-dev
+
+jobs:
+  run:
+    name: ${{ inputs.action }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ACCOUNT: ${{ secrets.AWS_ACCOUNT_ID }}
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_overrides: '{"waf_enabled":${{ inputs.waf }}}'
+      TF_VAR_permissions_boundary_arn: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:policy/golden-path-app-boundary
+    defaults:
+      run:
+        working-directory: examples/sample-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: bash ../../scripts/install-tool.sh conftest
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/golden-path-github-deploy
+          mask-aws-account-id: true
+      - name: Connect to state
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=golden-path-tfstate-$ACCOUNT-$AWS_REGION" \
+            -backend-config="key=sample-app/dev.tfstate" \
+            -backend-config="region=$AWS_REGION"
+      - name: Verify the image signature
+        if: inputs.action == 'deploy'
+        run: |
+          image=$(bash ../../scripts/latest-image.sh)
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${image%%/*}"
+          cosign verify "$image" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/image.yml@refs/heads/main" > /dev/null
+          echo "TF_VAR_image=$image" >> "$GITHUB_ENV"
+      - name: Plan
+        if: inputs.action == 'deploy'
+        run: |
+          terraform plan -input=false -out=tfplan
+          terraform show -json tfplan > plan.json
+          conftest test --policy ../../policy plan.json
+      - name: Deploy
+        if: inputs.action == 'deploy'
+        run: terraform apply -input=false tfplan
+      - name: Smoke test
+        if: inputs.action == 'deploy'
+        run: |
+          url=$(terraform output -raw url)
+          curl -sSf --retry 10 --retry-delay 5 --retry-all-errors "$url/"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        env:
+          TF_VAR_image: unused
+        run: terraform destroy -input=false -auto-approve

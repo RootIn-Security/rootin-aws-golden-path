@@ -1,0 +1,5 @@
+profile = "dev"
+image   = "<account-id>.dkr.ecr.us-east-1.amazonaws.com/sample-app:v1"
+
+# Required for the standard profile:
+# domain = { name = "app.example.com", zone_id = "Z0123456789" }
