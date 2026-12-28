@@ -138,7 +138,7 @@ resource "aws_cloudwatch_composite_alarm" "burn" {
   ]
 }
 
-# Catches a full outage even with no traffic to measure.
+# Catches a full outage even with no traffic. With traffic, the availability alert is faster.
 resource "aws_cloudwatch_metric_alarm" "no_healthy_tasks" {
   alarm_name          = "${var.name}-no-healthy-tasks"
   alarm_description   = "Nothing can serve traffic. Act now. Runbook: ${var.runbook_url}/failed-deploy.md"
@@ -149,9 +149,14 @@ resource "aws_cloudwatch_metric_alarm" "no_healthy_tasks" {
   namespace           = "AWS/ApplicationELB"
   metric_name         = "HealthyHostCount"
   statistic           = "Maximum"
-  treat_missing_data  = "breaching"
   alarm_actions       = [aws_sns_topic.alerts.arn]
   ok_actions          = [aws_sns_topic.alerts.arn]
+
+  # With no tasks left the metric stops, so losing the data must notify too. That takes about
+  # ten minutes. Counting gaps as zero is faster, but a new load balancer reports nothing until
+  # its first request, so every first deployment would send a false alert.
+  treat_missing_data        = "missing"
+  insufficient_data_actions = [aws_sns_topic.alerts.arn]
 
   dimensions = {
     LoadBalancer = var.load_balancer

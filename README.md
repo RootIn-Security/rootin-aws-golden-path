@@ -135,7 +135,7 @@ The defaults, measured over 30 days at the load balancer:
 | Objective | Target | Error budget |
 |---|---|---|
 | Availability | 99.9% of requests without a server error | About 43 minutes of full outage |
-| Latency | 95% of responses start within 500 ms | 5% may be slower |
+| Latency | 99% of responses start within 1 second | 1% may be slower |
 
 Alerts follow how fast the budget is being used, not single errors. Each needs a long and a short window to agree, so a brief spike does not page anyone and an alert clears soon after the fix.
 
@@ -146,11 +146,12 @@ Alerts follow how fast the budget is being used, not single errors. Each needs a
 
 You also hear about failed releases, database events, and having no healthy task. Every alert links to a runbook. Set `alert_email` on the module, or the `ALERT_EMAIL` secret for the pipeline, and confirm the email AWS sends.
 
-Change the targets with `slo = { availability = 99.5, latency_ms = 300 }`.
+Change the targets with `slo = { availability = 99.5, latency_ms = 500 }`.
 
 ## Known limits
 
 - Alerts ignore windows with fewer than 5 bad requests, so apps with very little traffic may not page on errors.
+- The "no healthy task" alert takes about 10 minutes. With enough traffic, the fast-burn alert covers the same outage sooner.
 - The scan fails only on vulnerabilities that have a fix. Unfixed ones are not reported as failures.
 - Signatures are recorded in the public Sigstore log, with the repository and workflow name.
 - Anyone who can push to `main` can deploy. Protect the branch.
@@ -168,7 +169,9 @@ Change the targets with `slo = { availability = 99.5, latency_ms = 300 }`.
 | WAF on the live app | Blocked script injection, path traversal and Log4j requests; allowed normal traffic and a 10 KB upload |
 | Scale-out under load | Not measured yet |
 | Task killed under load: failed requests | Not measured yet |
-| Bad release: time to roll back | Not measured yet |
+| Bad release (image that does not exist): time to roll back | 7 min 41 s, with 0 of 632 requests failed (one run, `dev`, us-east-2, 2026-12-28) |
+| Database stopped: time to the fast-burn alert | 3 min 29 s from the first failed request (one run, `dev`, light traffic, us-east-2, 2026-12-28) |
+| Every task removed: time to the "no healthy task" alert | 10 min 27 s (one run, `dev`, us-east-2, 2026-12-28) |
 | Database restore: time and data loss | Not measured yet |
 | Monthly cost per profile | `dev`: about $50 running all month, estimated from us-east-2 list prices. `standard`: not measured yet |
 

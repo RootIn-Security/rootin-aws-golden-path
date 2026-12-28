@@ -17,8 +17,9 @@ variable "slo" {
   })
 
   validation {
-    condition     = var.slo.availability >= 90 && var.slo.availability < 100 && var.slo.latency >= 50 && var.slo.latency < 100
-    error_message = "availability must be from 90 to below 100, and latency from 50 to below 100. A target of 100 leaves no error budget."
+    # A burn rate of 14.4 is only possible when the budget is at most 1/14.4, about 6.9%.
+    condition     = min(var.slo.availability, var.slo.latency) >= 94 && max(var.slo.availability, var.slo.latency) < 100
+    error_message = "Targets must be from 94 to below 100. At 100 there is no error budget, and below 94 the fast alert can never fire."
   }
 }
 

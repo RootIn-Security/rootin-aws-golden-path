@@ -11,6 +11,8 @@ Each alert email links to one of these:
 | "a release failed" | Usually nothing; the old version keeps running | [Failed deploy](failed-deploy.md) |
 | RDS notification | Depends on the event | [Database down](database-down.md) |
 
+`…-no-healthy-tasks` can arrive as `INSUFFICIENT_DATA` instead of `ALARM`. It means the same: no task is left to report.
+
 **Fast** means act now: at this rate the month's error budget is gone in about two days. **Slow** means act today: it is gone in about five.
 
 The commands use Bash. Set these first:

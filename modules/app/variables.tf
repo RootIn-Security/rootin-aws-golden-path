@@ -139,8 +139,8 @@ variable "slo" {
   description = "Service level objectives over 30 days. See modules/monitoring."
   type = object({
     availability = optional(number, 99.9)
-    latency      = optional(number, 95)
-    latency_ms   = optional(number, 500)
+    latency      = optional(number, 99)
+    latency_ms   = optional(number, 1000)
   })
   default = {}
 }

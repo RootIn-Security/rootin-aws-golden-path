@@ -15,10 +15,10 @@ aws ecs describe-services --cluster $NAME --services $NAME \
 ## 2. Why did it fail?
 
 ```bash
-# Why the newest stopped task stopped. ECS keeps this for about an hour.
-TASK=$(aws ecs list-tasks --cluster $NAME --desired-status STOPPED --query 'taskArns[0]' --output text)
-aws ecs describe-tasks --cluster $NAME --tasks "$TASK" \
-  --query 'tasks[0].[stoppedReason,containers[0].reason,containers[0].exitCode]'
+# Why tasks failed. Leaves out tasks that ECS stopped on purpose. ECS keeps this for about an hour.
+aws ecs describe-tasks --cluster $NAME \
+  --tasks $(aws ecs list-tasks --cluster $NAME --desired-status STOPPED --query 'taskArns[]' --output text) \
+  --query 'tasks[?stopCode!=`ServiceSchedulerInitiated`].[stoppedAt,stopCode,stoppedReason,containers[0].exitCode]'
 
 # What the app said.
 LOGS=$(aws logs describe-log-groups --log-group-name-prefix "/ecs/$NAME/" --query 'logGroups[0].logGroupName' --output text)

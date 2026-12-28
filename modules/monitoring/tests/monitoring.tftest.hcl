@@ -10,7 +10,7 @@ mock_provider "aws" {
 variables {
   name                = "demo"
   alert_email         = null
-  slo                 = { availability = 99.9, latency = 95, latency_ms = 500 }
+  slo                 = { availability = 99.9, latency = 99, latency_ms = 1000 }
   runbook_url         = "https://example.com/runbooks"
   load_balancer       = "app/demo/1"
   target_group        = "targetgroup/demo/1"
@@ -69,7 +69,17 @@ run "rejects_a_perfect_slo" {
   command = plan
 
   variables {
-    slo = { availability = 100, latency = 95, latency_ms = 500 }
+    slo = { availability = 100, latency = 99, latency_ms = 1000 }
+  }
+
+  expect_failures = [var.slo]
+}
+
+run "rejects_an_slo_whose_fast_alert_cannot_fire" {
+  command = plan
+
+  variables {
+    slo = { availability = 99.9, latency = 90, latency_ms = 1000 }
   }
 
   expect_failures = [var.slo]
