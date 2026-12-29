@@ -4,7 +4,7 @@
 
 Terraform modules and CI/CD workflows for small teams that handle sensitive data and don't have a platform team.
 
-> **Status: in development.** The `dev` profile has been deployed to AWS and tested. `standard` has only been tested against a mocked AWS. Results are published only once measured.
+> **Status: in development.** Both profiles have been deployed to AWS and [tested](#evidence). Results are published only once measured.
 
 ## What you get
 
@@ -16,11 +16,11 @@ Terraform modules and CI/CD workflows for small teams that handle sensitive data
 - **Edge protection:** AWS WAF with managed rules and a per-IP rate limit, on by default in `standard`
 - **Delivery:** GitHub Actions with no stored AWS keys; images scanned, signed and deployed by digest
 - **Reliability:** SLOs, burn-rate alerts, a dashboard and [runbooks](docs/runbooks/README.md), on by default in `standard`
+- **Proof:** [scripts](prove/README.md) that load it, break it and restore it
 - **Cost control:** a budget alarm, and a `dev` profile without NAT gateways
 
 **Planned**
 
-- **Reliability:** a tested restore, load tests and failure tests
 - **Security:** load balancer access logs and the `regulated` profile
 
 ## How it works
@@ -42,6 +42,8 @@ module "app" {
 ```
 
 Your container must listen on `PORT` and return 2xx on the health path. With `database = true` it also receives `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Only `/tmp` is writable by default; a non-root image needs `VOLUME /tmp` in its Dockerfile.
+
+Under heavy load, your app should refuse extra requests quickly and still answer the health path. An app that queues everything looks dead to the load balancer, and gets replaced when it is only busy. [The sample app](sample-app/app.py) shows one way.
 
 ```mermaid
 flowchart LR
@@ -150,6 +152,10 @@ Change the targets with `slo = { availability = 99.5, latency_ms = 500 }`.
 
 ## Known limits
 
+- AWS reports CPU almost three minutes late, so new tasks take about four minutes to help. Before an expected spike, raise `overrides.min_tasks`.
+- A restore can go back to about five minutes ago. If the database itself is lost, so are those minutes.
+- If your domain has CAA records, they must allow `amazon.com`, or the HTTPS certificate fails.
+- The AWS free plan allows only the smallest database and one day of backups. For `standard`, set `db_instance_class = "db.t4g.micro"` and `backup_retention_days = 1` in `overrides`.
 - Alerts ignore windows with fewer than 5 bad requests, so apps with very little traffic may not page on errors.
 - The "no healthy task" alert takes about 10 minutes. With enough traffic, the fast-burn alert covers the same outage sooner.
 - The scan fails only on vulnerabilities that have a fix. Unfixed ones are not reported as failures.
@@ -161,21 +167,47 @@ Change the targets with `slo = { availability = 99.5, latency_ms = 500 }`.
 
 ## Evidence
 
+Each result is from one run on real AWS, in us-east-2, on 2026-12-28 (US time), with the [sample app](sample-app/app.py): a small Python app that uses PostgreSQL. Your app will differ, so load test it too.
+
+**`standard`**, run with the smallest database (`db.t4g.micro`), one day of backups and deletion protection off:
+
+| Test | Result | Script |
+|---|---|---|
+| One of two tasks killed, 20 requests/s | 0 of 3,128 requests failed. Full capacity back in 65 s | [task-kill.sh](prove/task-kill.sh) |
+| Release that crashes at startup, 20 requests/s | 0 of 5,903 requests failed. Fully rolled back in 3 min 55 s | [bad-release.sh](prove/bad-release.sh) |
+| Table deleted, database restored | All 180 rows recovered. App back on the restored data after 30 min, including 3 min 37 s to swap databases | [restore.sh](prove/restore.sh) |
+| Traffic grows from 20 to 120 requests/s in 26 minutes | 692 of 106,717 requests refused (0.65%). Median 97 ms, measured from Mexico. 2 to 9 tasks | [scale-out.sh](prove/scale-out.sh) |
+| Traffic jumps from 20 to 60 requests/s at once | 14% of requests refused for about 4 minutes, then none | [scale-out.sh](prove/scale-out.sh) |
+| WAF rate limit, one address at 20 requests/s | Blocked after about 2 min 35 s | [load.js](prove/load.js) |
+
+The first version failed the traffic jump: overloaded tasks missed their health checks, ECS kept replacing them, and the app did not recover. The defaults now scale earlier and wait longer before replacing a busy task, and the sample app refuses excess requests instead of queueing them.
+
+**`dev`:**
+
 | Test | Result |
 |---|---|
-| New `dev` environment, `terraform apply` to healthy app | 11 min 35 s, of which the database took 10 min 24 s (one run, us-east-2, 2026-12-28) |
-| Teardown of `dev` with one command | 4 min 39 s, all 50 resources (one run, us-east-2, 2026-12-28) |
-| Deploy from GitHub Actions with WAF: signature check to passing smoke test | 11 min 33 s, 54 resources (one run, us-east-2, 2026-12-28) |
-| WAF on the live app | Blocked script injection, path traversal and Log4j requests; allowed normal traffic and a 10 KB upload |
-| Scale-out under load | Not measured yet |
-| Task killed under load: failed requests | Not measured yet |
-| Bad release (image that does not exist): time to roll back | 7 min 41 s, with 0 of 632 requests failed (one run, `dev`, us-east-2, 2026-12-28) |
-| Database stopped: time to the fast-burn alert | 3 min 29 s from the first failed request (one run, `dev`, light traffic, us-east-2, 2026-12-28) |
-| Every task removed: time to the "no healthy task" alert | 10 min 27 s (one run, `dev`, us-east-2, 2026-12-28) |
-| Database restore: time and data loss | Not measured yet |
-| Monthly cost per profile | `dev`: about $50 running all month, estimated from us-east-2 list prices. `standard`: not measured yet |
+| New environment, `terraform apply` to healthy app | 11 min 35 s, of which the database took 10 min 24 s |
+| Teardown with one command | 4 min 39 s, all 50 resources |
+| Deploy from GitHub Actions with WAF: signature check to passing smoke test | 11 min 33 s, 54 resources |
+| WAF | Blocked script injection, path traversal and Log4j requests; allowed normal traffic and a 10 KB upload |
+| Release with an image that does not exist | 0 of 632 requests failed. Rolled back in 7 min 41 s |
+| Database stopped: time to the fast-burn alert | 3 min 29 s from the first failed request |
+| Every task removed: time to the "no healthy task" alert | 10 min 27 s |
 
-Each result will link to the script that produced it.
+**Monthly cost before traffic**, from AWS list prices in us-east-2 and the real Terraform plan ([cost.py](prove/cost.py)):
+
+| | `dev` | `standard` |
+|---|---|---|
+| App tasks | $9.01 | $36.04 |
+| Database | $13.98 | $52.05 |
+| Load balancer and public IP addresses | $27.38 | $31.03 |
+| NAT gateways | none | $65.70 |
+| Firewall | none | $9.00 |
+| Monitoring | $0.10 | $18.60 |
+| Database password | $0.40 | $0.40 |
+| **Total** | **about $51** | **about $213** |
+
+`standard` here has its default `db.t4g.small` database. Requests, data transfer, logs and extra tasks under load cost more. These are estimates, not a bill.
 
 ## Compliance
 

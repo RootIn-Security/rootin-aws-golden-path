@@ -1,14 +1,22 @@
 """Small web app that proves the platform works: it serves traffic and uses the database."""
 
 import atexit
+import hashlib
 import json
 import logging
 import os
 import signal
 import sys
+import threading
 
 log = logging.getLogger("app")
 _pool = None
+
+# Requests that may do real work at once, one per database connection. The rest wait briefly and
+# are then refused. Without a limit, a flood of requests also delays the health check, and ECS
+# replaces a task that is only busy. That leaves the other tasks with even more traffic.
+WORKERS = 5
+_slots = threading.BoundedSemaphore(WORKERS)
 
 
 def get_pool():
@@ -29,7 +37,7 @@ def get_pool():
                 "connect_timeout": 5,
             },
             min_size=0,
-            max_size=5,
+            max_size=WORKERS,
             timeout=5,
             open=True,
         )
@@ -49,21 +57,35 @@ def count_visit():
     return row[0]
 
 
+def render_page():
+    """Stands in for a typical page: one query, then some work on the CPU."""
+    with get_pool().connection() as conn:
+        now = conn.execute("SELECT now()").fetchone()[0]
+    return hashlib.pbkdf2_hmac("sha256", str(now).encode(), b"page", 20_000).hex()
+
+
 def handle(path):
     # Does not touch the database: a database outage should not make ECS replace healthy tasks.
     if path == "/healthz":
         return "200 OK", {"status": "ok"}
-    if path != "/":
+    if path not in ("/", "/page"):
         return "404 Not Found", {"error": "not found"}
 
-    body = {"app": "golden-path-sample", "version": os.environ.get("APP_VERSION", "dev")}
-    if "DB_HOST" in os.environ:
-        try:
+    # Long enough for a new task to open its first database connections.
+    if not _slots.acquire(timeout=2):
+        return "503 Service Unavailable", {"error": "busy, try again"}
+    try:
+        if path == "/page":
+            return "200 OK", {"page": render_page()}
+        body = {"app": "golden-path-sample", "version": os.environ.get("APP_VERSION", "dev")}
+        if "DB_HOST" in os.environ:
             body["visits"] = count_visit()
-        except Exception:
-            log.exception("database query failed")
-            return "503 Service Unavailable", {"error": "database unavailable"}
-    return "200 OK", body
+        return "200 OK", body
+    except Exception:
+        log.exception("database query failed")
+        return "503 Service Unavailable", {"error": "database unavailable"}
+    finally:
+        _slots.release()
 
 
 def application(environ, start_response):
@@ -81,4 +103,11 @@ if __name__ == "__main__":
 
     logging.basicConfig(level=logging.INFO, stream=sys.stdout)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    serve(application, host="0.0.0.0", port=int(os.environ.get("PORT", "8080")), threads=8)
+    # Room for waiting requests and the health check. Waitress stops accepting at 100 connections by default.
+    serve(
+        application,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8080")),
+        threads=100,
+        connection_limit=1000,
+    )

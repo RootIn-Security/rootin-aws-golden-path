@@ -34,23 +34,47 @@ aws rds describe-events --source-type db-instance --source-identifier $NAME --du
 
 ## 3. Restore
 
-**Not rehearsed yet.** Get a second person before you start, and never delete the damaged database first.
+Rehearsed on 2026-12-28 with a small database: about 30 minutes, of which the app was down for under 4. Larger databases take longer.
 
-This creates a new database beside the old one, as it was at a chosen moment:
+Get a second person before you start, and never delete the damaged database first. Anything written after the moment you choose is only in the damaged copy.
 
-```bash
-aws rds describe-db-instance-automated-backups --db-instance-identifier $NAME \
-  --query 'DBInstanceAutomatedBackups[0].RestoreWindow'
+1. **Create a new database** as it was at a chosen moment, beside the old one. If someone deleted data, choose the second before. AWS can restore up to about five minutes ago, so you may have to wait.
 
-aws rds restore-db-instance-to-point-in-time \
-  --source-db-instance-identifier $NAME --target-db-instance-identifier $NAME-restored \
-  --restore-time 2026-01-31T09:00:00Z \
-  --db-subnet-group-name "$(aws rds describe-db-instances --db-instance-identifier $NAME --query 'DBInstances[0].DBSubnetGroup.DBSubnetGroupName' --output text)" \
-  --vpc-security-group-ids "$(aws rds describe-db-instances --db-instance-identifier $NAME --query 'DBInstances[0].VpcSecurityGroups[0].VpcSecurityGroupId' --output text)" \
-  --no-publicly-accessible
-```
+   ```bash
+   db() { aws rds describe-db-instances --db-instance-identifier $NAME --query "DBInstances[0].$1" --output text; }
+   db LatestRestorableTime
 
-Check the restored data before pointing the app at it.
+   aws rds restore-db-instance-to-point-in-time \
+     --source-db-instance-identifier $NAME --target-db-instance-identifier $NAME-restored \
+     --restore-time 2026-01-31T09:00:00Z \
+     --db-instance-class "$(db DBInstanceClass)" --max-allocated-storage "$(db MaxAllocatedStorage)" \
+     --db-subnet-group-name "$(db DBSubnetGroup.DBSubnetGroupName)" \
+     --vpc-security-group-ids "$(db 'VpcSecurityGroups[0].VpcSecurityGroupId')" \
+     --db-parameter-group-name "$(db 'DBParameterGroups[0].DBParameterGroupName')" \
+     --enable-cloudwatch-logs-exports postgresql --copy-tags-to-snapshot --no-publicly-accessible \
+     --multi-az   # Use --no-multi-az for dev.
+   aws rds wait db-instance-available --db-instance-identifier $NAME-restored
+   ```
+
+2. **Check the data** before anyone uses it. Only the app's tasks can reach the database: [`prove/restore.sh`](../../prove/restore.sh) shows how to run a query from one.
+
+3. **Swap the names.** The app keeps the same address and password. It is down while the names change.
+
+   ```bash
+   aws rds modify-db-instance --db-instance-identifier $NAME --new-db-instance-identifier $NAME-damaged --apply-immediately
+   # Wait until $NAME-damaged is available, then:
+   aws rds modify-db-instance --db-instance-identifier $NAME-restored --new-db-instance-identifier $NAME --apply-immediately
+   ```
+
+4. **Tell Terraform** which database is the real one now, and apply. Until then, database alerts watch the damaged copy. Read the plan first: it must not replace or destroy the database.
+
+   ```bash
+   terraform state rm 'module.app.module.database[0].aws_db_instance.this'
+   terraform import 'module.app.module.database[0].aws_db_instance.this' $NAME
+   terraform apply
+   ```
+
+5. **Delete the damaged database** once nothing in it is needed. It is billed until then. Its log groups, `/aws/rds/instance/$NAME-damaged` and `$NAME-restored`, stay until you delete them.
 
 ## 4. Confirm
 

@@ -76,12 +76,15 @@ resource "aws_lb_target_group" "this" {
   deregistration_delay = 30
 
   health_check {
-    path                = var.health_path
-    matcher             = "200-299"
-    interval            = 15
-    timeout             = 5
-    healthy_threshold   = 2
-    unhealthy_threshold = 3
+    path              = var.health_path
+    matcher           = "200-299"
+    interval          = 15
+    healthy_threshold = 2
+
+    # Patient on purpose. An overloaded task answers slowly, and replacing it would leave the
+    # others with even more traffic before autoscaling can help.
+    timeout             = 10
+    unhealthy_threshold = 5
   }
 
   tags = { Name = var.name }

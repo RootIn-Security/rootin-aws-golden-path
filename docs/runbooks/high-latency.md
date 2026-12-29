@@ -9,7 +9,7 @@ Open the CloudWatch dashboard named after the app and profile. Find when respons
 | What changed | Go to |
 |---|---|
 | Requests rose sharply | 2. Too much traffic |
-| App CPU is above 60% | 2. Too much traffic |
+| App CPU is above 50% | 2. Too much traffic |
 | Database CPU or connections rose | 3. Slow database |
 | Nothing, but a release went out | [Failed deploy, step 3](failed-deploy.md#3-go-back-to-a-good-release) |
 | Nothing at all | An outside service the app calls may be slow. Check the logs. |

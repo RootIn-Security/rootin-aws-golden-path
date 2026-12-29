@@ -105,3 +105,17 @@ run "all_spot_when_no_on_demand" {
     error_message = "dev should run on Spot only."
   }
 }
+
+run "survives_a_sharp_jump_in_traffic" {
+  command = plan
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.surge.evaluation_periods * aws_cloudwatch_metric_alarm.surge.period <= 60
+    error_message = "Capacity must grow after one busy minute."
+  }
+
+  assert {
+    condition     = aws_lb_target_group.this.health_check[0].interval * aws_lb_target_group.this.health_check[0].unhealthy_threshold >= 60
+    error_message = "A task that is only busy must not be replaced before autoscaling can help."
+  }
+}
