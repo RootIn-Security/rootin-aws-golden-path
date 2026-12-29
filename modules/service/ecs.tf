@@ -157,3 +157,51 @@ resource "aws_appautoscaling_policy" "cpu" {
     }
   }
 }
+
+# Target tracking needs three busy minutes before it adds tasks, and ECS reports CPU almost three
+# minutes late. This acts after one busy minute, and doubles capacity if tasks are nearly full.
+# Later: ECS offers 20-second metrics, but this provider cannot turn them on yet.
+resource "aws_appautoscaling_policy" "surge" {
+  name               = "surge"
+  policy_type        = "StepScaling"
+  service_namespace  = aws_appautoscaling_target.this.service_namespace
+  scalable_dimension = aws_appautoscaling_target.this.scalable_dimension
+  resource_id        = aws_appautoscaling_target.this.resource_id
+
+  step_scaling_policy_configuration {
+    adjustment_type          = "PercentChangeInCapacity"
+    min_adjustment_magnitude = 1
+    metric_aggregation_type  = "Average"
+    cooldown                 = 90
+
+    # Bounds count from the alarm's threshold.
+    step_adjustment {
+      metric_interval_lower_bound = 0
+      metric_interval_upper_bound = 25
+      scaling_adjustment          = 50
+    }
+
+    step_adjustment {
+      metric_interval_lower_bound = 25
+      scaling_adjustment          = 100
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "surge" {
+  alarm_name          = "${var.name}-surge"
+  alarm_description   = "Adds tasks. Does not notify anyone."
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = var.target_cpu_percent + 10
+  evaluation_periods  = 1
+  period              = 60
+  namespace           = "AWS/ECS"
+  metric_name         = "CPUUtilization"
+  statistic           = "Average"
+  alarm_actions       = [aws_appautoscaling_policy.surge.arn]
+
+  dimensions = {
+    ClusterName = aws_ecs_cluster.this.name
+    ServiceName = aws_ecs_service.this.name
+  }
+}

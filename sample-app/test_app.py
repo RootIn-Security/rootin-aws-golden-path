@@ -40,6 +40,22 @@ class AppTest(unittest.TestCase):
         self.assertNotIn(b"secret-host", body)
         self.assertEqual(health, "200 OK")
 
+    def test_page_fails_cleanly_without_its_database(self):
+        with (
+            patch("app.get_pool", side_effect=OSError("secret-host refused")),
+            self.assertLogs("app", "ERROR"),
+        ):
+            status, body = get("/page")
+        self.assertEqual(status, "503 Service Unavailable")
+        self.assertNotIn(b"secret-host", body)
+
+    def test_refuses_work_when_busy_but_stays_healthy(self):
+        for _ in range(app.WORKERS):
+            app._slots.acquire()
+        self.addCleanup(lambda: [app._slots.release() for _ in range(app.WORKERS)])
+        self.assertEqual(get("/page")[0], "503 Service Unavailable")
+        self.assertEqual(get("/healthz")[0], "200 OK")
+
     def test_unknown_path(self):
         self.assertEqual(get("/nope")[0], "404 Not Found")
 

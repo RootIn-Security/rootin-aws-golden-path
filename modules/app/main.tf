@@ -130,7 +130,10 @@ module "service" {
   secret_arns              = concat(values(var.secrets), module.database[*].password_secret_arn)
   min_tasks                = local.settings.min_tasks
   max_tasks                = local.settings.max_tasks
-  target_cpu_percent       = 60
+
+  # Low on purpose. CPU figures arrive minutes late, so scaling must start well before tasks are full.
+  target_cpu_percent = 40
+
   on_demand_base           = local.settings.on_demand_base
   on_demand_weight         = local.settings.on_demand_weight
   container_insights       = local.settings.container_insights
