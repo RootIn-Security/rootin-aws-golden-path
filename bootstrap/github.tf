@@ -23,6 +23,13 @@ data "aws_iam_policy_document" "boundary" {
     actions   = ["s3:*"]
     resources = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
   }
+
+  statement {
+    sid       = "NoTouchingTheAuditTrail"
+    effect    = "Deny"
+    actions   = local.audit_changes
+    resources = [local.trail_arn, "arn:aws:s3:::${local.audit_bucket}", "arn:aws:s3:::${local.audit_bucket}/*"]
+  }
 }
 
 resource "aws_iam_policy" "boundary" {
@@ -94,6 +101,21 @@ data "aws_iam_policy_document" "github_plan" {
 
   statement {
     actions   = ["secretsmanager:GetRandomPassword"]
+    resources = ["*"]
+  }
+
+  # ReadOnlyAccess would also let a pull request read every app's logs.
+  statement {
+    sid           = "NoStoredRecords"
+    effect        = "Deny"
+    actions       = ["s3:GetObject", "s3:GetObjectVersion"]
+    not_resources = ["${aws_s3_bucket.state.arn}/*"]
+  }
+
+  statement {
+    sid       = "NoLogContents"
+    effect    = "Deny"
+    actions   = ["logs:FilterLogEvents", "logs:GetLogEvents", "logs:GetLogRecord", "logs:GetQueryResults", "logs:StartLiveTail", "logs:StartQuery", "logs:Unmask"]
     resources = ["*"]
   }
 }
@@ -168,6 +190,13 @@ data "aws_iam_policy_document" "github_deploy" {
       "s3:PutLifecycleConfiguration",
     ]
     resources = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
+  }
+
+  statement {
+    sid       = "ProtectAuditTrail"
+    effect    = "Deny"
+    actions   = local.audit_changes
+    resources = [local.trail_arn, "arn:aws:s3:::${local.audit_bucket}", "arn:aws:s3:::${local.audit_bucket}/*"]
   }
 
   statement {

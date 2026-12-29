@@ -119,3 +119,23 @@ run "survives_a_sharp_jump_in_traffic" {
     error_message = "A task that is only busy must not be replaced before autoscaling can help."
   }
 }
+
+run "regulated_uses_no_spot_and_logs_requests" {
+  command = plan
+
+  variables {
+    spot_enabled        = false
+    access_logs_enabled = true
+    deletion_protection = true
+  }
+
+  assert {
+    condition     = alltrue([for s in aws_ecs_service.this.capacity_provider_strategy : s.capacity_provider == "FARGATE"])
+    error_message = "No task may run on Spot."
+  }
+
+  assert {
+    condition     = aws_lb.this.access_logs[0].enabled && !aws_s3_bucket.access_logs[0].force_destroy && aws_s3_bucket_public_access_block.access_logs[0].restrict_public_buckets
+    error_message = "Access logs must be on, private and protected."
+  }
+}

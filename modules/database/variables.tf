@@ -66,3 +66,15 @@ variable "password_version" {
 variable "log_retention_days" {
   type = number
 }
+
+variable "audit_logs" {
+  description = "Log connections and changes to tables and permissions."
+  type        = bool
+  default     = false
+}
+
+variable "kms_key_arn" {
+  description = "Encrypts logs and stored data. Null uses AWS-managed keys."
+  type        = string
+  default     = null
+}

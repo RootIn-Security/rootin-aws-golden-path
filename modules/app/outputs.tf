@@ -22,6 +22,12 @@ output "log_group_name" {
 output "settings" {
   description = "Profile values in effect after overrides."
   value       = local.settings
+
+  # Checked here, because AWS refuses it only after most of the environment exists.
+  precondition {
+    condition     = !var.database || local.settings.vpc_encryption != "enforce" || !startswith(local.settings.db_instance_class, "db.t")
+    error_message = "AWS cannot enforce encryption on t-class databases. Use db.m7g.large or similar, or set vpc_encryption to monitor."
+  }
 }
 
 output "dashboard_url" {

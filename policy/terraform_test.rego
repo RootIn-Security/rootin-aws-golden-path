@@ -34,3 +34,22 @@ test_role_with_boundary if count(deny) == 0 with input as plan("aws_iam_role", [
 test_role_without_boundary if count(deny) == 1 with input as plan("aws_iam_role", ["create"], {"permissions_boundary": null})
 
 test_image_by_tag if count(deny) == 1 with input as {"variables": {"image": {"value": "example.com/app:v1"}}, "resource_changes": []}
+
+regulated_plan(db) := {
+	"variables": {"image": {"value": digest}, "profile": {"value": "regulated"}},
+	"resource_changes": [
+		{"address": "db", "type": "aws_db_instance", "change": {"actions": ["create"], "after": db, "after_unknown": {"kms_key_id": true}}},
+		{"address": "vpc", "type": "aws_vpc_encryption_control", "change": {"actions": ["create"], "after": {"mode": "enforce"}, "after_unknown": {}}},
+	],
+}
+
+regulated_db := {"publicly_accessible": false, "storage_encrypted": true, "multi_az": true, "deletion_protection": true, "backup_retention_period": 35}
+
+test_regulated_good if count(deny) == 0 with input as regulated_plan(regulated_db)
+
+test_regulated_weak_database if count(deny) == 3 with input as regulated_plan(object.union(regulated_db, {"multi_az": false, "deletion_protection": false, "backup_retention_period": 7}))
+
+test_regulated_without_key_or_enforcement if count(deny) == 3 with input as {
+	"variables": {"image": {"value": digest}, "profile": {"value": "regulated"}},
+	"resource_changes": [{"address": "log", "type": "aws_cloudwatch_log_group", "change": {"actions": ["create"], "after": {"retention_in_days": 30}, "after_unknown": {}}}],
+}

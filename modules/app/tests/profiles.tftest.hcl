@@ -101,7 +101,7 @@ run "rejects_unknown_profile" {
   command = plan
 
   variables {
-    profile = "regulated"
+    profile = "enterprise"
     domain  = { name = "app.example.com", zone_id = "Z123" }
   }
 
@@ -117,4 +117,62 @@ run "rejects_bad_name" {
   }
 
   expect_failures = [var.name]
+}
+
+run "regulated_is_strict" {
+  command = plan
+
+  variables {
+    profile     = "regulated"
+    image       = "example.com/demo@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    alert_email = "security@example.com"
+    database    = true
+    domain      = { name = "app.example.com", zone_id = "Z123" }
+  }
+
+  assert {
+    condition     = output.settings.vpc_encryption == "enforce" && length(aws_kms_key.this) == 1 && aws_kms_key.this[0].enable_key_rotation
+    error_message = "regulated must enforce encryption in transit and use its own rotating key."
+  }
+
+  assert {
+    condition     = output.settings.db_multi_az && output.settings.deletion_protection && output.settings.backup_retention_days == 35
+    error_message = "regulated must keep a standby, block deletion and hold backups for 35 days."
+  }
+
+  assert {
+    condition     = output.settings.log_retention_days >= 2192 && output.settings.access_logs_enabled && output.settings.db_audit_logs && output.settings.flow_logs_enabled
+    error_message = "regulated must record requests, database logins and network traffic, and keep them six years."
+  }
+
+  assert {
+    condition     = !output.settings.spot_enabled && output.settings.waf_enabled && length(module.monitoring) == 1
+    error_message = "regulated must avoid interruptible tasks, and have a WAF and monitoring."
+  }
+}
+
+run "regulated_requires_a_digest_and_an_email" {
+  command = plan
+
+  variables {
+    profile = "regulated"
+    domain  = { name = "app.example.com", zone_id = "Z123" }
+  }
+
+  expect_failures = [var.profile]
+}
+
+run "enforced_encryption_needs_a_capable_database" {
+  command = plan
+
+  variables {
+    profile     = "regulated"
+    image       = "example.com/demo@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    alert_email = "security@example.com"
+    database    = true
+    domain      = { name = "app.example.com", zone_id = "Z123" }
+    overrides   = { db_instance_class = "db.t4g.medium" }
+  }
+
+  expect_failures = [output.settings]
 }

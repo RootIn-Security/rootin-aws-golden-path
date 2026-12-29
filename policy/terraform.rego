@@ -63,3 +63,55 @@ web_port(rule) if {
 has_boundary(r) if is_string(r.change.after.permissions_boundary)
 
 has_boundary(r) if r.change.after_unknown.permissions_boundary == true
+
+# The regulated profile allows overrides, so check what the plan really contains.
+regulated if input.variables.profile.value == "regulated"
+
+deny contains msg if {
+	regulated
+	some r in planned
+	r.type == "aws_db_instance"
+	some setting in {"multi_az", "deletion_protection"}
+	not r.change.after[setting] == true
+	msg := sprintf("%s: regulated databases need %s", [r.address, setting])
+}
+
+deny contains msg if {
+	regulated
+	some r in planned
+	r.type == "aws_db_instance"
+	not r.change.after.backup_retention_period >= 35
+	msg := sprintf("%s: regulated databases need 35 days of backups", [r.address])
+}
+
+deny contains msg if {
+	regulated
+	some r in planned
+	r.type in {"aws_db_instance", "aws_cloudwatch_log_group", "aws_secretsmanager_secret"}
+	not has_key(r)
+	msg := sprintf("%s: regulated data needs a customer-managed key", [r.address])
+}
+
+deny contains msg if {
+	regulated
+	some r in planned
+	r.type == "aws_cloudwatch_log_group"
+	not r.change.after.retention_in_days >= 2192
+	msg := sprintf("%s: regulated logs are kept for six years", [r.address])
+}
+
+deny contains msg if {
+	regulated
+	not encryption_enforced
+	msg := "regulated apps need vpc_encryption = enforce"
+}
+
+encryption_enforced if {
+	some r in planned
+	r.type == "aws_vpc_encryption_control"
+	r.change.after.mode == "enforce"
+}
+
+has_key(r) if is_string(r.change.after.kms_key_id)
+
+has_key(r) if r.change.after_unknown.kms_key_id == true

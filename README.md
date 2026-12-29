@@ -4,7 +4,7 @@
 
 Terraform modules and CI/CD workflows for small teams that handle sensitive data and don't have a platform team.
 
-> **Status: in development.** Both profiles have been deployed to AWS and [tested](#evidence). Results are published only once measured.
+> **Status: in development.** All three profiles have been deployed to AWS and [tested](#evidence), `regulated` with a smaller database and without enforced encryption. Results are published only once measured.
 
 ## What you get
 
@@ -16,12 +16,9 @@ Terraform modules and CI/CD workflows for small teams that handle sensitive data
 - **Edge protection:** AWS WAF with managed rules and a per-IP rate limit, on by default in `standard`
 - **Delivery:** GitHub Actions with no stored AWS keys; images scanned, signed and deployed by digest
 - **Reliability:** SLOs, burn-rate alerts, a dashboard and [runbooks](docs/runbooks/README.md), on by default in `standard`
+- **Regulated data:** a `regulated` profile with encryption enforced inside the network, six years of logs and a [table of the HIPAA safeguards it supports](docs/hipaa.md)
 - **Proof:** [scripts](prove/README.md) that load it, break it and restore it
 - **Cost control:** a budget alarm, and a `dev` profile without NAT gateways
-
-**Planned**
-
-- **Security:** load balancer access logs and the `regulated` profile
 
 ## How it works
 
@@ -62,7 +59,7 @@ The diagram shows `standard`. In `dev`, tasks run in public subnets without NAT 
 |---|---|---|
 | `dev` | One Fargate Spot task, single-AZ database, no NAT gateway | Demos and testing, never real user data |
 | `standard` | Multi-AZ app and database, on-demand baseline plus Spot | Most production apps |
-| `regulated` (planned) | `standard`, on-demand only, with stricter logging, retention and access controls | Apps under HIPAA or similar rules |
+| `regulated` | `standard` without Spot, plus encryption enforced inside the network, your own encryption key, database audit logs, six years of logs and 35 days of backups | Apps under HIPAA or similar rules |
 
 ## Try it
 
@@ -100,7 +97,7 @@ The commands use `us-east-1`. New AWS accounts may be limited to one region: to 
    terraform -chdir=examples/sample-app destroy
    ```
 
-   `standard` blocks this on purpose: set `overrides = { deletion_protection = false }` on the module and apply first. The bootstrap stack stays.
+   `standard` and `regulated` block this on purpose: set `overrides = { deletion_protection = false }` on the module and apply first. The bootstrap stack stays.
 
 Run the tests, which need no AWS account, with `terraform init -backend=false` and `terraform test` in any folder under `modules/`.
 
@@ -155,7 +152,7 @@ Change the targets with `slo = { availability = 99.5, latency_ms = 500 }`.
 - AWS reports CPU almost three minutes late, so new tasks take about four minutes to help. Before an expected spike, raise `overrides.min_tasks`.
 - A restore can go back to about five minutes ago. If the database itself is lost, so are those minutes.
 - If your domain has CAA records, they must allow `amazon.com`, or the HTTPS certificate fails.
-- The AWS free plan allows only the smallest database and one day of backups. For `standard`, set `db_instance_class = "db.t4g.micro"` and `backup_retention_days = 1` in `overrides`.
+- The AWS free plan allows only the smallest database and one day of backups. For `standard`, set `db_instance_class = "db.t4g.micro"` and `backup_retention_days = 1` in `overrides`. `regulated` also needs `vpc_encryption = "monitor"`, and then fails the policy check on purpose.
 - Alerts ignore windows with fewer than 5 bad requests, so apps with very little traffic may not page on errors.
 - The "no healthy task" alert takes about 10 minutes. With enough traffic, the fast-burn alert covers the same outage sooner.
 - The scan fails only on vulnerabilities that have a fix. Unfixed ones are not reported as failures.
@@ -194,24 +191,35 @@ The first version failed the traffic jump: overloaded tasks missed their health 
 | Database stopped: time to the fast-burn alert | 3 min 29 s from the first failed request |
 | Every task removed: time to the "no healthy task" alert | 10 min 27 s |
 
+**`regulated`**, run with the smallest database, one day of backups, deletion protection off, and encryption inside the network recorded instead of enforced. The free plan does not offer a database that supports enforcement, so **enforcement itself has not been tested**:
+
+| [Check](prove/controls.sh) | Result |
+|---|---|
+| Traffic between load balancer and tasks | All 822 recorded flows encrypted by AWS hardware |
+| Traffic between tasks and database | TLS only. This small database class has no hardware encryption; the default class does |
+| Unencrypted connections | Database refuses them, HTTP only redirects to HTTPS, TLS 1.1 is refused |
+| Encryption at rest | Database, password and all five log groups use the environment's own key |
+| Records | Requests, database logins, database structure changes, blocked attacks and AWS account activity all arrived. Ordinary queries did not, as intended |
+
 **Monthly cost before traffic**, from AWS list prices in us-east-2 and the real Terraform plan ([cost.py](prove/cost.py)):
 
-| | `dev` | `standard` |
-|---|---|---|
-| App tasks | $9.01 | $36.04 |
-| Database | $13.98 | $52.05 |
-| Load balancer and public IP addresses | $27.38 | $31.03 |
-| NAT gateways | none | $65.70 |
-| Firewall | none | $9.00 |
-| Monitoring | $0.10 | $18.60 |
-| Database password | $0.40 | $0.40 |
-| **Total** | **about $51** | **about $213** |
+| | `dev` | `standard` | `regulated` |
+|---|---|---|---|
+| App tasks | $9.01 | $36.04 | $36.04 |
+| Database | $13.98 | $52.05 | $250.61 |
+| Load balancer and public IP addresses | $27.38 | $31.03 | $31.03 |
+| NAT gateways | none | $65.70 | $65.70 |
+| Firewall | none | $9.00 | $9.00 |
+| Encryption inside the network, and its key | none | none | $110.50 |
+| Monitoring | $0.10 | $18.60 | $18.60 |
+| Database password | $0.40 | $0.40 | $0.40 |
+| **Total** | **about $51** | **about $213** | **about $522** |
 
-`standard` here has its default `db.t4g.small` database. Requests, data transfer, logs and extra tasks under load cost more. These are estimates, not a bill.
+These use each profile's default database: `db.t4g.micro`, `db.t4g.small` and `db.m7g.large`. Requests, data transfer, logs and extra tasks under load cost more. These are estimates, not a bill.
 
 ## Compliance
 
-This project implements technical controls that can **support** a HIPAA program. It does not make an app or a company HIPAA compliant. That also takes policies, risk analysis, training, and agreements such as a BAA with AWS.
+This project implements technical controls that can **support** a HIPAA program. [What it covers, and what it leaves to you](docs/hipaa.md). It does not make an app or a company HIPAA compliant. That also takes policies, risk analysis, training, and agreements such as a BAA with AWS.
 
 ## Out of scope
 

@@ -3,6 +3,7 @@ resource "aws_cloudwatch_log_group" "flow" {
 
   name_prefix       = "/vpc/${var.name}/flow-"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.kms_key_arn
 }
 
 data "aws_iam_policy_document" "flow_assume" {
@@ -56,6 +57,13 @@ resource "aws_flow_log" "this" {
   traffic_type    = "ALL"
   log_destination = aws_cloudwatch_log_group.flow[0].arn
   iam_role_arn    = aws_iam_role.flow[0].arn
+
+  # The usual fields, plus proof of encryption: 0 none, 1 by AWS hardware, 2 TLS to an AWS endpoint,
+  # 3 both. Any other TLS, such as the app's to the database, counts as 0.
+  log_format = var.vpc_encryption == "off" ? null : join(" ", [for field in [
+    "version", "account-id", "interface-id", "srcaddr", "dstaddr", "srcport", "dstport", "protocol",
+    "packets", "bytes", "start", "end", "action", "log-status", "encryption-status",
+  ] : "$${${field}}"])
 
   tags = { Name = var.name }
 }

@@ -30,3 +30,9 @@ variable "github_repository" {
   })
   default = null
 }
+
+variable "audit_trail" {
+  description = "Create a CloudTrail trail that keeps six years of account activity. Turn on for regulated apps, unless the account already has one."
+  type        = bool
+  default     = false
+}

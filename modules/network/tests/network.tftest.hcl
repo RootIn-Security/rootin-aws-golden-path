@@ -46,3 +46,18 @@ run "with_nat" {
     error_message = "Subnet ranges must not repeat."
   }
 }
+
+run "encryption_is_enforced_and_recorded" {
+  command = plan
+
+  variables {
+    nat_enabled       = true
+    flow_logs_enabled = true
+    vpc_encryption    = "enforce"
+  }
+
+  assert {
+    condition     = aws_vpc_encryption_control.this[0].mode == "enforce" && strcontains(aws_flow_log.this[0].log_format, "encryption-status")
+    error_message = "Traffic inside the VPC must be encrypted, and the flow logs must show it."
+  }
+}
