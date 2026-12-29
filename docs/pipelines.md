@@ -10,6 +10,8 @@ First [set up your app](your-app.md) through step 3. Your `infra` folder must ac
 | `app-image.yml` | `main` | Builds, scans, pushes and signs the image |
 | `app-deploy.yml` | By hand | Verifies the signature, checks the plan against policy, deploys and tests the URL. Can also destroy |
 
+For working copies of every file on this page, see the [clinic appointments app](https://github.com/RootIn-Security/clinic-appointments/tree/main/.github/workflows).
+
 ## 1. Give your repository access
 
 Print the two IDs that identify your repository, even if it is renamed or someone else takes its name later:

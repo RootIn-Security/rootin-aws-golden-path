@@ -2,6 +2,8 @@
 
 This guide deploys an app from its own repository. You need a Dockerfile, Terraform 1.11 or later, Docker, the AWS CLI signed in, and an AWS account.
 
+For a complete example, see the [clinic appointments app](https://github.com/RootIn-Security/clinic-appointments). Its [first pull request](https://github.com/RootIn-Security/clinic-appointments/pull/1) shows the changes it needed to fit.
+
 **Deploying creates billable resources.** `dev` costs [about $51 a month](../README.md#evidence) before traffic if you leave it running. Use it only with made-up data.
 
 Here you deploy from your computer, which is the quickest way to try it. To deploy from GitHub Actions instead, follow steps 1 to 3, then [set up the pipelines](pipelines.md).
