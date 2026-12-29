@@ -1,0 +1,100 @@
+name: App image
+
+# Called from an app's own repository. See docs/pipelines.md.
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The app's name, as in Terraform and the container repository
+        type: string
+        required: true
+      aws-region:
+        type: string
+        required: true
+      docker-context:
+        description: Folder with the Dockerfile
+        type: string
+        default: .
+      allow-public-signature:
+        description: Signing writes the repository's name, workflow and commit to a public log. A private repository must agree to that here.
+        type: boolean
+        default: false
+    secrets:
+      aws-account-id:
+        required: true
+    outputs:
+      digest:
+        description: The signed image, as sha256:...
+        value: ${{ jobs.publish.outputs.digest }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ inputs.app }}
+
+jobs:
+  publish:
+    name: Build, scan, push and sign
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      APP: ${{ inputs.app }}
+      REGISTRY: ${{ secrets.aws-account-id }}.dkr.ecr.${{ inputs.aws-region }}.amazonaws.com
+      # Tags cannot be overwritten, so a rerun needs a new one.
+      TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check that a public signature is acceptable
+        if: github.event.repository.visibility != 'public' && !inputs.allow-public-signature
+        run: |
+          echo "::error::This repository is private, and signing would publish its name, workflow and commit in the Sigstore log for good. Set allow-public-signature: true if that is fine."
+          exit 1
+      - name: Get the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - name: Get the platform's scripts, at the version of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - run: bash platform/scripts/install-tool.sh trivy
+      - name: Build
+        env:
+          CONTEXT: app/${{ inputs.docker-context }}
+        run: docker build --pull -t "$REGISTRY/$APP:$TAG" "$CONTEXT"
+      - name: Fail on high or critical vulnerabilities that have a fix
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$REGISTRY/$APP:$TAG"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      # Credentials arrive only after the build and scan, and can do nothing but push this image.
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: arn:aws:iam::${{ secrets.aws-account-id }}:role/golden-path-github-${{ inputs.app }}-deploy
+          mask-aws-account-id: true
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[
+            {"Effect":"Allow","Action":"ecr:GetAuthorizationToken","Resource":"*"},
+            {"Effect":"Allow","Action":["ecr:BatchCheckLayerAvailability","ecr:BatchGetImage","ecr:CompleteLayerUpload","ecr:DescribeImages","ecr:GetDownloadUrlForLayer","ecr:InitiateLayerUpload","ecr:ListImageReferrers","ecr:PutImage","ecr:UploadLayerPart"],
+            "Resource":"arn:aws:ecr:${{ inputs.aws-region }}:${{ secrets.aws-account-id }}:repository/${{ inputs.app }}"}]}
+      - name: Push and sign
+        id: push
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+          docker push "$REGISTRY/$APP:$TAG"
+          digest=$(aws ecr describe-images --repository-name "$APP" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)
+          # Keyless: the signature proves which repository, branch and pipeline built the image.
+          cosign sign --yes "$REGISTRY/$APP@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed and signed \`$digest\`" >> "$GITHUB_STEP_SUMMARY"

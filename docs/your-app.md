@@ -4,7 +4,7 @@ This guide deploys an app from its own repository. You need a Dockerfile, Terraf
 
 **Deploying creates billable resources.** `dev` costs [about $51 a month](../README.md#evidence) before traffic if you leave it running. Use it only with made-up data.
 
-The included pipelines deploy only the sample app. For your own app, you deploy from your computer, as shown here.
+Here you deploy from your computer, which is the quickest way to try it. To deploy from GitHub Actions instead, follow steps 1 to 3, then [set up the pipelines](pipelines.md).
 
 ## 1. Check that your app fits
 
@@ -57,7 +57,7 @@ alert_email  = "you@example.com"
 repositories = ["my-app"]
 ```
 
-`repositories` is the full list of apps that get a container repository. When you add an app later, **keep the existing names**: Terraform removes the ones you leave out.
+The name must match the `name` you give the app in step 3. `repositories` is the full list of apps that get a container repository. When you add an app later, **keep the existing names**: Terraform removes the ones you leave out.
 
 ```
 terraform -chdir=bootstrap init
@@ -128,7 +128,7 @@ ephemeral "aws_secretsmanager_random_password" "session" {
 }
 
 resource "aws_secretsmanager_secret" "session" {
-  name_prefix             = "my-app/session-"
+  name_prefix             = "my-app-dev/session-"
   recovery_window_in_days = 0 # Deleted at once. Use 7 or more in production.
 }
 
@@ -244,7 +244,7 @@ The old version keeps serving until the new one is healthy. If the new one never
 aws ecr describe-images --region us-east-1 --repository-name my-app --image-ids imageTag=v1 --query "imageDetails[0].imageDigest" --output text
 ```
 
-A rollback changes the app, not the database. Its data and new columns stay. The repository keeps only recent images, about six or seven releases if each push also stores build details, as Docker does by default.
+A rollback changes the app, not the database. Its data and new columns stay. The repository keeps the last 100 entries, which is at least 25 releases.
 
 ## 7. Go to production, or remove it
 
