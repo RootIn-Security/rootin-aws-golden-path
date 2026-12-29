@@ -6,9 +6,9 @@ Terraform modules and CI/CD workflows for small teams that handle sensitive data
 
 > **Status: in development.** All three profiles have been deployed to AWS and [tested](#evidence), `regulated` with a smaller database and without enforced encryption. Results are published only once measured.
 
-[![Watch the 85-second demo](docs/demo.png)](docs/demo.mp4)
+[![Watch the 85-second demo](docs/demo.png)](https://rootin-security.com/blog/breaking-our-own-aws-platform)
 
-**[Watch the demo](docs/demo.mp4)** (85 seconds, no sound) or [read the case study](docs/case-study.md): what happened when we broke it on purpose.
+**[Watch the demo and read the case study](https://rootin-security.com/blog/breaking-our-own-aws-platform)** (85 seconds, no sound): what happened when we broke it on purpose.
 
 ## What you get
 
