@@ -120,3 +120,21 @@ variable "waf_rate_limit" {
   description = "Requests one IP address may send in five minutes before it is blocked."
   type        = number
 }
+
+variable "spot_enabled" {
+  description = "Run tasks above the base mostly on Spot, which is cheaper but can be interrupted."
+  type        = bool
+  default     = true
+}
+
+variable "access_logs_enabled" {
+  description = "Keep a record of every request in S3."
+  type        = bool
+  default     = false
+}
+
+variable "kms_key_arn" {
+  description = "Encrypts logs and stored data. Null uses AWS-managed keys."
+  type        = string
+  default     = null
+}

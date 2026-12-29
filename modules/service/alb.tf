@@ -63,6 +63,15 @@ resource "aws_lb" "this" {
 
   drop_invalid_header_fields = true
   enable_deletion_protection = var.deletion_protection
+
+  dynamic "access_logs" {
+    for_each = aws_s3_bucket_policy.access_logs
+
+    content {
+      bucket  = access_logs.value.bucket
+      enabled = true
+    }
+  }
 }
 
 resource "aws_lb_target_group" "this" {

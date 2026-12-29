@@ -23,6 +23,20 @@ resource "aws_vpc" "this" {
   tags = { Name = var.name }
 }
 
+# Makes AWS encrypt traffic between the load balancer, tasks and database in hardware. "enforce" also
+# refuses anything that cannot. Traffic to the internet is outside its reach, so that is up to HTTPS.
+resource "aws_vpc_encryption_control" "this" {
+  count = var.vpc_encryption == "off" ? 0 : 1
+
+  vpc_id = aws_vpc.this.id
+  mode   = var.vpc_encryption
+
+  internet_gateway_exclusion = var.vpc_encryption == "enforce" ? "enable" : null
+  nat_gateway_exclusion      = var.vpc_encryption == "enforce" ? "enable" : null
+
+  tags = { Name = var.name }
+}
+
 # Strips every rule from the default group, so nothing can rely on it by accident.
 resource "aws_default_security_group" "this" {
   vpc_id = aws_vpc.this.id

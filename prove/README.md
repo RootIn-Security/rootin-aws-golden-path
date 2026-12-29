@@ -8,6 +8,7 @@ The scripts behind the results in the [main README](../README.md#evidence). Run 
 | [`task-kill.sh`](task-kill.sh) | One task dies under load. Do users see errors? |
 | [`bad-release.sh`](bad-release.sh) | A release crashes at startup. Is it stopped, and do users notice? |
 | [`restore.sh`](restore.sh) | Someone deletes data. How long to get it back, and how much is lost? **Replaces the live database.** |
+| [`controls.sh`](controls.sh) | Do the controls in [the HIPAA table](../docs/hipaa.md) really work? For the `regulated` profile. |
 | [`cost.py`](cost.py) | What does a plan cost per month? |
 
 You need Docker, the AWS CLI, Python and Bash.

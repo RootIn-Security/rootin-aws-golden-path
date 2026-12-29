@@ -46,3 +46,28 @@ run "dev_tears_down_in_one_command" {
     error_message = "Teardown must not leave a snapshot or a secret behind."
   }
 }
+
+run "audit_logs_leave_out_personal_data" {
+  command = plan
+
+  variables {
+    deletion_protection = true
+    audit_logs          = true
+    kms_key_arn         = "arn:aws:kms:us-east-1:123456789012:key/demo"
+  }
+
+  assert {
+    condition     = { for p in aws_db_parameter_group.this.parameter : p.name => p.value }["log_statement"] == "ddl"
+    error_message = "Logging ordinary queries would copy personal data into the logs."
+  }
+
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arn && aws_cloudwatch_log_group.postgresql.kms_key_id == var.kms_key_arn && aws_secretsmanager_secret.password.kms_key_id == var.kms_key_arn
+    error_message = "The database, its logs and its password must use the given key."
+  }
+
+  assert {
+    condition     = !aws_db_instance.this.delete_automated_backups
+    error_message = "Backups must outlive a deleted production database."
+  }
+}

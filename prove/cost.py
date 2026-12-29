@@ -89,6 +89,13 @@ def estimate(plan, region):
         rules = sum(len(acl["rule"]) for acl in acls)
         lines[f"Firewall: {rules} rules"] = len(acls) * price("awswaf", region, "WebACLV2") + rules * price("awswaf", region, "RuleV2")
 
+    if get("aws_vpc_encryption_control"):
+        lines["Encryption inside the VPC"] = price("AmazonVPC", region, "VPCEncryptionControls-hours") * HOURS
+
+    if get("aws_kms_key"):
+        # Not in the regional price list: $1 a month for each key.
+        lines["Encryption key"] = len(get("aws_kms_key")) * 1.0
+
     # An alarm is billed per metric it reads.
     metrics = 0
     for alarm in get("aws_cloudwatch_metric_alarm"):

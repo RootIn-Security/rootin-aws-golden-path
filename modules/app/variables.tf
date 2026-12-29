@@ -9,17 +9,27 @@ variable "name" {
 }
 
 variable "profile" {
-  description = "dev: cheapest, for demos and testing. standard: highly available, for production."
+  description = "dev: cheapest, for demos and testing. standard: highly available, for production. regulated: standard with stricter encryption, logging and retention, for health or similar data."
   type        = string
 
   validation {
-    condition     = contains(["dev", "standard"], var.profile)
-    error_message = "profile must be dev or standard."
+    condition     = contains(["dev", "standard", "regulated"], var.profile)
+    error_message = "profile must be dev, standard or regulated."
   }
 
   validation {
     condition     = var.profile == "dev" || var.domain != null
-    error_message = "The standard profile serves HTTPS only, so it needs a domain."
+    error_message = "The standard and regulated profiles serve HTTPS only, so they need a domain."
+  }
+
+  validation {
+    condition     = var.profile != "regulated" || can(regex("@sha256:[0-9a-f]{64}$", var.image))
+    error_message = "The regulated profile needs an image pinned by digest (repository@sha256:...), so you can prove what ran."
+  }
+
+  validation {
+    condition     = var.profile != "regulated" || var.alert_email != null
+    error_message = "The regulated profile needs alert_email: someone must hear about incidents."
   }
 }
 
@@ -113,8 +123,14 @@ variable "overrides" {
     waf_enabled           = optional(bool)
     waf_rate_limit        = optional(number)
     monitoring_enabled    = optional(bool)
+    vpc_encryption        = optional(string)
   })
   default = {}
+
+  validation {
+    condition     = contains(["off", "monitor", "enforce"], coalesce(var.overrides.vpc_encryption, "off"))
+    error_message = "vpc_encryption must be off, monitor or enforce."
+  }
 }
 
 variable "db_password_version" {

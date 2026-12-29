@@ -30,6 +30,7 @@ ephemeral "aws_secretsmanager_random_password" "this" {
 resource "aws_secretsmanager_secret" "password" {
   name_prefix = "${var.name}/db-password-"
   description = "Database password for ${var.name}"
+  kms_key_id  = var.kms_key_arn
 
   recovery_window_in_days = var.deletion_protection ? 7 : 0
 }
@@ -40,8 +41,16 @@ resource "aws_secretsmanager_secret_version" "password" {
   secret_string_wo_version = var.password_version
 }
 
+# AWS can take a moment to return a secret it has just stored.
+resource "time_sleep" "password_readable" {
+  create_duration = "15s"
+  triggers        = { version = aws_secretsmanager_secret_version.password.version_id }
+}
+
 ephemeral "aws_secretsmanager_secret_version" "password" {
   secret_id = aws_secretsmanager_secret_version.password.secret_id
+
+  depends_on = [time_sleep.password_readable]
 }
 
 resource "aws_db_subnet_group" "this" {
@@ -61,6 +70,17 @@ resource "aws_db_parameter_group" "this" {
     apply_method = "pending-reboot"
   }
 
+  # Who connected, and every change to tables and permissions. Leaves out ordinary queries, which
+  # would copy personal data into the logs. Recording who read which record is the app's job.
+  dynamic "parameter" {
+    for_each = var.audit_logs ? { log_connections = "1", log_disconnections = "1", log_statement = "ddl" } : {}
+
+    content {
+      name  = parameter.key
+      value = parameter.value
+    }
+  }
+
   lifecycle {
     create_before_destroy = true
   }
@@ -70,6 +90,7 @@ resource "aws_db_parameter_group" "this" {
 resource "aws_cloudwatch_log_group" "postgresql" {
   name              = "/aws/rds/instance/${var.name}/postgresql"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.kms_key_arn
 }
 
 resource "aws_db_instance" "this" {
@@ -89,6 +110,7 @@ resource "aws_db_instance" "this" {
 
   storage_type          = "gp3"
   storage_encrypted     = true
+  kms_key_id            = var.kms_key_arn
   allocated_storage     = var.allocated_storage_gb
   max_allocated_storage = var.max_storage_gb
 
@@ -99,6 +121,7 @@ resource "aws_db_instance" "this" {
 
   backup_retention_period   = var.backup_retention_days
   copy_tags_to_snapshot     = true
+  delete_automated_backups  = !var.deletion_protection
   deletion_protection       = var.deletion_protection
   skip_final_snapshot       = !var.deletion_protection
   final_snapshot_identifier = var.deletion_protection ? "${var.name}-final" : null

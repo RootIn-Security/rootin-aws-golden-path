@@ -39,3 +39,15 @@ variable "permissions_boundary_arn" {
   type        = string
   default     = null
 }
+
+variable "vpc_encryption" {
+  description = "Encrypt traffic inside the VPC in hardware. off, monitor, or enforce, which also blocks resources that cannot."
+  type        = string
+  default     = "off"
+}
+
+variable "kms_key_arn" {
+  description = "Encrypts logs and stored data. Null uses AWS-managed keys."
+  type        = string
+  default     = null
+}

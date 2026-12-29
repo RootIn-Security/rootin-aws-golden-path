@@ -3,10 +3,22 @@ data "aws_region" "current" {}
 resource "aws_cloudwatch_log_group" "app" {
   name_prefix       = "/ecs/${var.name}/app-"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.kms_key_arn
+}
+
+# ECS would create this group itself, but unencrypted, and leave it behind on teardown.
+resource "aws_cloudwatch_log_group" "insights" {
+  count = var.container_insights ? 1 : 0
+
+  name              = "/aws/ecs/containerinsights/${var.name}/performance"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.kms_key_arn
 }
 
 resource "aws_ecs_cluster" "this" {
   name = var.name
+
+  depends_on = [aws_cloudwatch_log_group.insights]
 
   setting {
     name  = "containerInsights"
@@ -99,9 +111,14 @@ resource "aws_ecs_service" "this" {
     }
   }
 
-  capacity_provider_strategy {
-    capacity_provider = "FARGATE_SPOT"
-    weight            = 3
+  # AWS can stop Spot tasks with two minutes' notice.
+  dynamic "capacity_provider_strategy" {
+    for_each = var.spot_enabled ? [1] : []
+
+    content {
+      capacity_provider = "FARGATE_SPOT"
+      weight            = 3
+    }
   }
 
   network_configuration {

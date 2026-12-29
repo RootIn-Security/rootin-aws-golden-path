@@ -18,6 +18,11 @@ locals {
       db_multi_az           = false
       backup_retention_days = 1
       deletion_protection   = false
+      customer_key          = false
+      access_logs_enabled   = false
+      vpc_encryption        = "off"
+      db_audit_logs         = false
+      spot_enabled          = true
     }
 
     standard = {
@@ -38,11 +43,44 @@ locals {
       db_multi_az           = true
       backup_retention_days = 14
       deletion_protection   = true
+      customer_key          = false
+      access_logs_enabled   = true
+      vpc_encryption        = "off"
+      db_audit_logs         = false
+      spot_enabled          = true
+    }
+
+    # What each value supports: docs/hipaa.md
+    regulated = {
+      nat_enabled           = true
+      waf_enabled           = true
+      monitoring_enabled    = true
+      waf_rate_limit        = 2000
+      flow_logs_enabled     = true
+      container_insights    = true
+      log_retention_days    = 2192 # Six years.
+      cpu                   = 512
+      memory                = 1024
+      min_tasks             = 2
+      max_tasks             = 10
+      on_demand_base        = 2
+      on_demand_weight      = 1
+      db_instance_class     = "db.m7g.large" # The smallest Graviton class that vpc_encryption can enforce.
+      db_multi_az           = true
+      backup_retention_days = 35
+      deletion_protection   = true
+      customer_key          = true
+      access_logs_enabled   = true
+      vpc_encryption        = "enforce"
+      db_audit_logs         = true
+      spot_enabled          = false
     }
   }
 
   name     = "${var.name}-${var.profile}"
   settings = merge(local.profiles[var.profile], { for k, v in var.overrides : k => v if v != null })
+
+  kms_key_arn = one(aws_kms_key.this[*].arn)
 }
 
 module "network" {
@@ -52,6 +90,9 @@ module "network" {
   nat_enabled        = local.settings.nat_enabled
   flow_logs_enabled  = local.settings.flow_logs_enabled
   log_retention_days = local.settings.log_retention_days
+
+  vpc_encryption = local.settings.vpc_encryption
+  kms_key_arn    = local.kms_key_arn
 
   permissions_boundary_arn = var.permissions_boundary_arn
 }
@@ -107,6 +148,8 @@ module "database" {
   deletion_protection      = local.settings.deletion_protection
   password_version         = var.db_password_version
   log_retention_days       = local.settings.log_retention_days
+  audit_logs               = local.settings.db_audit_logs
+  kms_key_arn              = local.kms_key_arn
 }
 
 module "service" {
@@ -136,6 +179,9 @@ module "service" {
 
   on_demand_base           = local.settings.on_demand_base
   on_demand_weight         = local.settings.on_demand_weight
+  spot_enabled             = local.settings.spot_enabled
+  access_logs_enabled      = local.settings.access_logs_enabled
+  kms_key_arn              = local.kms_key_arn
   container_insights       = local.settings.container_insights
   deletion_protection      = local.settings.deletion_protection
   domain                   = var.domain
