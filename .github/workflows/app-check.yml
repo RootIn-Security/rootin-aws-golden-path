@@ -1,0 +1,147 @@
+name: App check
+
+# Called from an app's own repository. See docs/pipelines.md.
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The app's name, as in Terraform and the container repository
+        type: string
+        required: true
+      aws-region:
+        type: string
+        required: true
+      infra-dir:
+        description: Folder with the app's Terraform
+        type: string
+        default: infra
+      docker-context:
+        description: Folder with the Dockerfile
+        type: string
+        default: .
+    secrets:
+      aws-account-id:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Validate and scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - name: Get the platform's rules, at the version of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: bash platform/scripts/install-tool.sh trivy
+      - name: Terraform format and validate
+        working-directory: app/${{ inputs.infra-dir }}
+        run: |
+          terraform fmt -check -recursive -diff
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Scan configuration
+        env:
+          CONTEXT: app/${{ inputs.docker-context }}
+          INFRA: app/${{ inputs.infra-dir }}
+        run: |
+          # Only the app's own files. The platform's modules are scanned in their own repository.
+          trivy config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' "$INFRA"
+          trivy config --severity HIGH,CRITICAL --exit-code 1 "$CONTEXT/Dockerfile"
+      - name: Build
+        env:
+          CONTEXT: app/${{ inputs.docker-context }}
+        run: docker build --pull -t app:check "$CONTEXT"
+      - name: Fail on high or critical vulnerabilities that have a fix
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 app:check
+
+  plan:
+    name: Plan dev
+    # Forks and Dependabot get no AWS access.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    needs: scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      APP: ${{ inputs.app }}
+      ACCOUNT: ${{ secrets.aws-account-id }}
+      AWS_REGION: ${{ inputs.aws-region }}
+    steps:
+      - name: Get the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - name: Get the platform's rules, at the version of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: bash platform/scripts/install-tool.sh conftest
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: arn:aws:iam::${{ secrets.aws-account-id }}:role/golden-path-github-${{ inputs.app }}-plan
+          mask-aws-account-id: true
+      - name: Plan
+        working-directory: app/${{ inputs.infra-dir }}
+        env:
+          TF_VAR_region: ${{ inputs.aws-region }}
+          TF_VAR_permissions_boundary_arn: arn:aws:iam::${{ secrets.aws-account-id }}:policy/golden-path-app-boundary
+        run: |
+          TF_VAR_image=$(bash "$GITHUB_WORKSPACE/platform/scripts/latest-image.sh" "$APP")
+          export TF_VAR_image
+          terraform init -input=false \
+            -backend-config="bucket=golden-path-tfstate-$ACCOUNT-$AWS_REGION" \
+            -backend-config="key=$APP/dev.tfstate" \
+            -backend-config="region=$AWS_REGION"
+          # The role is read-only, so it cannot take the state lock.
+          terraform plan -input=false -lock=false -out="$RUNNER_TEMP/tfplan"
+          terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/plan.json"
+          {
+            echo "### Plan for $APP dev"
+            terraform show -no-color "$RUNNER_TEMP/tfplan" | grep -E '^(Plan:|No changes)' || true
+            echo
+            echo "<details><summary>Resources</summary>"
+            echo
+            echo '```'
+            terraform show -no-color "$RUNNER_TEMP/tfplan" | grep -E '^  # .*(will|must) be' || true
+            echo '```'
+            echo "</details>"
+          } | sed "s/$ACCOUNT/<account-id>/g" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the plan against policy
+        run: conftest test --policy platform/policy "$RUNNER_TEMP/plan.json"
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"

@@ -102,7 +102,7 @@ Run the tests, which need no AWS account, with `terraform init -backend=false` a
 
 ## Pipeline
 
-These workflows build and deploy the sample app only. [Deploy your own app](docs/your-app.md) from your computer.
+These workflows deploy the sample app. **[Use the same pipeline in your own app's repository](docs/pipelines.md)** with three short files.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
@@ -113,14 +113,15 @@ These workflows build and deploy the sample app only. [Deploy your own app](docs
 How access is limited:
 
 - **No AWS keys in GitHub.** Each job gets credentials that last up to an hour, tied to this repository's permanent ID.
-- **Pull requests are read-only.** They can plan, and read the `dev` database password because Terraform needs it to plan. Forks get no access.
+- **Pull requests are read-only.** They can plan, and read the app's `dev` secrets because Terraform needs them to plan. Forks get no access.
+- **Each app has its own access.** Its pipeline can't use another app's images, secrets, state or database. For full isolation, use separate AWS accounts.
 - **Only `main` can deploy.** Roles it creates are capped by a permissions boundary, so the pipeline cannot create an administrator.
 - **The image job can only push images,** and gets that access after the build and scan.
 - **Actions are pinned to commits, and tools to checksums.**
 
 [Policy rules](policy/terraform.rego) stop a plan that would expose or delete a database, open a port other than 80 or 443, create an uncapped role, or deploy an image by tag.
 
-To connect your own repository, add this to `bootstrap/terraform.tfvars` and apply. `gh api repos/<owner>/<name> --jq '.owner.id, .id'` prints both IDs.
+To run these sample app workflows in your copy of this repository, add this to `bootstrap/terraform.tfvars` and apply. `gh api repos/<owner>/<name> --jq '.owner.id, .id'` prints both IDs.
 
 ```hcl
 github_repository = { owner = "<owner>", owner_id = 123, name = "<name>", id = 456 }
@@ -157,7 +158,7 @@ Change the targets with `slo = { availability = 99.5, latency_ms = 500 }`.
 - Alerts ignore windows with fewer than 5 bad requests, so apps with very little traffic may not page on errors.
 - The "no healthy task" alert takes about 10 minutes. With enough traffic, the fast-burn alert covers the same outage sooner.
 - The scan fails only on vulnerabilities that have a fix. Unfixed ones are not reported as failures.
-- Signatures are recorded in the public Sigstore log, with the repository and workflow name.
+- Signatures are recorded for good in the public Sigstore log, with the repository and workflow name. That matters if your repository is private.
 - Anyone who can push to `main` can deploy. Protect the branch.
 - The app connects as the database's main user. Create a narrower user before production.
 - Without a domain, `dev` serves plain HTTP.

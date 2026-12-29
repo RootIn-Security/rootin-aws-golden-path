@@ -117,9 +117,10 @@ resource "aws_ecr_lifecycle_policy" "app" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "Keep the last 20 images"
-      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 20 }
-      action       = { type = "expire" }
+      # A release can take four entries: the image, its index, its build details and its signature.
+      description = "Keep about the last 25 releases"
+      selection   = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 100 }
+      action      = { type = "expire" }
     }]
   })
 }

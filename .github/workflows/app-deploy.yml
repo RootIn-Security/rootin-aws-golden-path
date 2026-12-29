@@ -1,0 +1,141 @@
+name: App deploy
+
+# Called from an app's own repository. See docs/pipelines.md.
+on:
+  workflow_call:
+    inputs:
+      app:
+        description: The app's name, as in Terraform and the container repository
+        type: string
+        required: true
+      aws-region:
+        type: string
+        required: true
+      action:
+        description: deploy or destroy. Destroy deletes the database and its data.
+        type: string
+        default: deploy
+      digest:
+        description: Image to deploy, as sha256:... Empty means the newest. Use it to go back to an older release.
+        type: string
+        default: ""
+      environment:
+        description: Name of the environment. Each has its own Terraform state.
+        type: string
+        default: dev
+      var-file:
+        description: Terraform variables for this environment, as a path inside infra-dir
+        type: string
+        default: ""
+      infra-dir:
+        description: Folder with the app's Terraform
+        type: string
+        default: infra
+    secrets:
+      aws-account-id:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: ${{ inputs.action }} ${{ inputs.environment }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: deploy-${{ inputs.app }}-${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      APP: ${{ inputs.app }}
+      ACTION: ${{ inputs.action }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      ACCOUNT: ${{ secrets.aws-account-id }}
+      AWS_REGION: ${{ inputs.aws-region }}
+      TF_IN_AUTOMATION: "true"
+      TF_CLI_ARGS_plan: ${{ inputs.var-file && format('-var-file={0}', inputs.var-file) || '' }}
+      TF_CLI_ARGS_destroy: ${{ inputs.var-file && format('-var-file={0}', inputs.var-file) || '' }}
+      TF_VAR_region: ${{ inputs.aws-region }}
+      TF_VAR_permissions_boundary_arn: arn:aws:iam::${{ secrets.aws-account-id }}:policy/golden-path-app-boundary
+    defaults:
+      run:
+        working-directory: app/${{ inputs.infra-dir }}
+    steps:
+      - name: Check the inputs
+        working-directory: .
+        run: |
+          [[ $ACTION == deploy || $ACTION == destroy ]] || { echo "::error::action must be deploy or destroy"; exit 1; }
+          [[ $ENVIRONMENT =~ ^[a-z][a-z0-9-]*$ ]] || { echo "::error::environment must be lowercase letters, digits and hyphens"; exit 1; }
+      - name: Get the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          persist-credentials: false
+      - name: Get the platform's rules, at the version of this workflow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: platform
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: bash "$GITHUB_WORKSPACE/platform/scripts/install-tool.sh" conftest
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ${{ inputs.aws-region }}
+          role-to-assume: arn:aws:iam::${{ secrets.aws-account-id }}:role/golden-path-github-${{ inputs.app }}-deploy
+          mask-aws-account-id: true
+      - name: Connect to state
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=golden-path-tfstate-$ACCOUNT-$AWS_REGION" \
+            -backend-config="key=$APP/$ENVIRONMENT.tfstate" \
+            -backend-config="region=$AWS_REGION"
+      - name: Verify the image signature
+        if: inputs.action == 'deploy'
+        env:
+          DIGEST: ${{ inputs.digest }}
+          PLATFORM: ${{ job.workflow_repository }}
+        run: |
+          image=$(bash "$GITHUB_WORKSPACE/platform/scripts/latest-image.sh" "$APP")
+          if [ -n "$DIGEST" ]; then
+            [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::digest must look like sha256:<64 hex characters>"; exit 1; }
+            image="${image%@*}@$DIGEST"
+          fi
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${image%%/*}"
+          # Built by the platform's image pipeline, at any version, from this repository's main branch.
+          cosign verify "$image" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "^$GITHUB_SERVER_URL/${PLATFORM//./\\.}/\.github/workflows/app-image\.yml@" \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-ref refs/heads/main > /dev/null
+          echo "TF_VAR_image=$image" >> "$GITHUB_ENV"
+      - name: Plan
+        if: inputs.action == 'deploy'
+        run: |
+          terraform plan -input=false -out="$RUNNER_TEMP/tfplan"
+          terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/plan.json"
+          conftest test --policy "$GITHUB_WORKSPACE/platform/policy" "$RUNNER_TEMP/plan.json"
+      - name: Deploy
+        if: inputs.action == 'deploy'
+        run: terraform apply -input=false "$RUNNER_TEMP/tfplan"
+      - name: Smoke test
+        if: inputs.action == 'deploy'
+        run: |
+          url=$(terraform output -raw url)
+          curl -sSf -o /dev/null --retry 10 --retry-delay 5 --retry-all-errors "$url/"
+          echo "Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        env:
+          TF_VAR_image: unused@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        run: terraform destroy -input=false -auto-approve
