@@ -6,9 +6,11 @@ Terraform modules and CI/CD workflows for small teams that handle sensitive data
 
 > **Status: in development.** All three profiles have been deployed to AWS and [tested](#evidence), `regulated` with a smaller database and without enforced encryption. Results are published only once measured.
 
-## What you get
+[![Watch the 85-second demo](docs/demo.png)](docs/demo.mp4)
 
-**Built**
+**[Watch the demo](docs/demo.mp4)** (85 seconds, no sound) or [read the case study](docs/case-study.md): what happened when we broke it on purpose.
+
+## What you get
 
 - **Runtime:** ECS Fargate with autoscaling, and rollback when a release never becomes healthy
 - **Data:** encrypted PostgreSQL with backups, reachable only from the app
@@ -42,16 +44,9 @@ Your container must listen on `PORT` and return 2xx on the health path. With `da
 
 Under heavy load, your app should refuse extra requests quickly and still answer the health path. An app that queues everything looks dead to the load balancer, and gets replaced when it is only busy. [The sample app](sample-app/app.py) shows one way.
 
-```mermaid
-flowchart LR
-  user([Users]) --> alb[Load balancer<br>public subnets]
-  alb --> tasks[ECS Fargate tasks<br>private subnets]
-  tasks --> db[(PostgreSQL<br>isolated subnets)]
-  tasks --> nat[NAT gateway per AZ] --> internet([Internet])
-  secrets[Secrets Manager] -. password .-> tasks
-```
+![Architecture: GitHub Actions tests, signs and deploys the image. Users reach app tasks in two availability zones through AWS WAF and a load balancer. The tasks use a PostgreSQL primary with a standby in the second zone.](docs/architecture.svg)
 
-The diagram shows `standard`. In `dev`, tasks run in public subnets without NAT gateways, and still accept traffic only from the load balancer.
+The diagram shows `standard`, and what `regulated` adds. In `dev`, tasks run in public subnets without NAT gateways, and still accept traffic only from the load balancer.
 
 ## Profiles
 
