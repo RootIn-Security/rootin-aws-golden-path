@@ -44,7 +44,7 @@ Your container must listen on `PORT` and return 2xx on the health path. With `da
 
 The database accepts only encrypted connections, and there is no separate step for database changes: your app applies them when it starts.
 
-**[Use it with your own app](docs/your-app.md)** covers all of this, from checking that your app fits to rolling back a release.
+**[Use it with your own app](docs/your-app.md)** covers all of this, from checking that your app fits to rolling back a release. For a complete example, see the [clinic appointments app](https://github.com/RootIn-Security/clinic-appointments), a Node.js app with its own repository, database changes and pipelines.
 
 Under heavy load, your app should refuse extra requests quickly and still answer the health path. An app that queues everything looks dead to the load balancer, and gets replaced when it is only busy. [The sample app](sample-app/app.py) shows one way.
 
