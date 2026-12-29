@@ -28,7 +28,7 @@ You describe the app in one file:
 
 ```hcl
 module "app" {
-  source = "./modules/app"
+  source = "git::https://github.com/RootIn-Security/rootin-aws-golden-path.git//modules/app?ref=<version>"
 
   name        = "patient-portal"
   profile     = "standard"
@@ -41,6 +41,10 @@ module "app" {
 ```
 
 Your container must listen on `PORT` and return 2xx on the health path. With `database = true` it also receives `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`. Only `/tmp` is writable by default; a non-root image needs `VOLUME /tmp` in its Dockerfile.
+
+The database accepts only encrypted connections, and there is no separate step for database changes: your app applies them when it starts.
+
+**[Use it with your own app](docs/your-app.md)** covers all of this, from checking that your app fits to rolling back a release.
 
 Under heavy load, your app should refuse extra requests quickly and still answer the health path. An app that queues everything looks dead to the load balancer, and gets replaced when it is only busy. [The sample app](sample-app/app.py) shows one way.
 
@@ -77,7 +81,7 @@ The commands use `us-east-1`. New AWS accounts may be limited to one region: to 
    docker push <repository-url>:v1
    ```
 
-   On Windows, `docker login` can fail with `The stub received bad data`: the ECR token is too long for Windows Credential Manager. Run the login and push from WSL instead.
+   On Windows, `docker login` can fail with `The stub received bad data`. [Sign in this way instead](docs/your-app.md#windows).
 
 3. **Deploy.** In `examples/sample-app`, copy `backend.hcl.example` to `backend.hcl` and `terraform.tfvars.example` to `terraform.tfvars`, fill them in, then:
 
@@ -97,6 +101,8 @@ The commands use `us-east-1`. New AWS accounts may be limited to one region: to 
 Run the tests, which need no AWS account, with `terraform init -backend=false` and `terraform test` in any folder under `modules/`.
 
 ## Pipeline
+
+These workflows build and deploy the sample app only. [Deploy your own app](docs/your-app.md) from your computer.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
