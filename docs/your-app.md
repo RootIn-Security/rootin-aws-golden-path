@@ -131,6 +131,7 @@ ephemeral "aws_secretsmanager_random_password" "session" {
 
 resource "aws_secretsmanager_secret" "session" {
   name_prefix             = "my-app-dev/session-"
+  kms_key_id              = module.app.kms_key_arn # Required for regulated. Null in dev and standard.
   recovery_window_in_days = 0 # Deleted at once. Use 7 or more in production.
 }
 

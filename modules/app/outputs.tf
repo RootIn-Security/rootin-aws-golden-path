@@ -19,6 +19,11 @@ output "log_group_name" {
   value = module.service.log_group_name
 }
 
+output "kms_key_arn" {
+  description = "Encrypt your own secrets with this key. Null unless the profile uses a customer-managed key, as regulated does. Tasks can read only secrets that use it."
+  value       = local.kms_key_arn
+}
+
 output "settings" {
   description = "Profile values in effect after overrides."
   value       = local.settings
