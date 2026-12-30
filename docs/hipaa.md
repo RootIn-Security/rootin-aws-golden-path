@@ -55,6 +55,7 @@ Every AWS service these modules use for patient data is on AWS's [HIPAA eligible
 
 - **Logs are kept six years.** The rule sets that period for documentation, not for logs. It is a cautious default, and your counsel may accept less.
 - **Ordinary database queries are not logged,** because they would copy patient data into the logs.
+- **Database errors are logged without the row they are about.** The error and the failed query are still logged, so send values as query parameters. Values written into the query itself, and some invalid values, still reach the logs.
 - **Encryption between AWS resources costs about $110 a month** and needs a database class that supports it. With `overrides = { vpc_encryption = "monitor" }`, AWS still moves the load balancer and tasks to hardware that encrypts, but refuses nothing.
 - **Overrides can weaken the profile.** The policy check fails the plan if one turns off a control it covers.
 - **What was tested:** [`controls.sh`](../prove/controls.sh) checks a running environment against this table. The [results](../README.md#evidence) are from a smaller database, with encryption between AWS resources recorded but not enforced.

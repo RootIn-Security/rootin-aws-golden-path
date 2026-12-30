@@ -72,8 +72,9 @@ resource "aws_db_parameter_group" "this" {
 
   # Who connected, and every change to tables and permissions. Leaves out ordinary queries, which
   # would copy personal data into the logs. Recording who read which record is the app's job.
+  # "terse" matters for the same reason: by default, an error about a rejected row prints the row.
   dynamic "parameter" {
-    for_each = var.audit_logs ? { log_connections = "1", log_disconnections = "1", log_statement = "ddl" } : {}
+    for_each = var.audit_logs ? { log_connections = "1", log_disconnections = "1", log_statement = "ddl", log_error_verbosity = "terse" } : {}
 
     content {
       name  = parameter.key
