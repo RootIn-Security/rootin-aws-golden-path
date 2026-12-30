@@ -30,6 +30,19 @@ run "dev_is_cheap" {
   }
 }
 
+run "cluster_name_ends_with_the_profile" {
+  command = plan
+
+  variables {
+    profile = "dev"
+  }
+
+  assert {
+    condition     = output.cluster_name == "demo-dev"
+    error_message = "policy/terraform.rego reads the profile from the cluster's name."
+  }
+}
+
 run "standard_survives_an_az" {
   command = plan
 
