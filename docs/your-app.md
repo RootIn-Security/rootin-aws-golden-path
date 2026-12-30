@@ -234,6 +234,20 @@ aws logs describe-log-groups --log-group-name-prefix /ecs/my-app-dev --query "lo
 aws logs tail <log-group> --since 30m
 ```
 
+### If the firewall blocks normal use
+
+The firewall is on in `standard` and `regulated`. It answers 403 to text that looks like an attack, and people do write such text: a note that mentions `../../reports` or contains a pasted `<script>` tag can't be saved. Test with the kind of text your users really write. In `dev`, turn it on with `overrides = { waf_enabled = true }`.
+
+To see which rule blocked a request, look in the `aws-waf-logs-<name>-<profile>` log group. Then let that rule count matches instead of blocking them:
+
+```hcl
+overrides = {
+  waf_count_rules = ["GenericLFI_BODY", "CrossSiteScripting_BODY"]
+}
+```
+
+**This removes a layer of protection for the whole app,** so do it only for rules that your app handles safely itself. For these two, that means it never uses text from users as a file path, and always escapes it when showing it. Matches are still logged. Rules against known exploits, such as Log4j, can't be turned off this way.
+
 ## 6. Release and roll back
 
 **To release,** push the image with a new tag, put its digest in `infra/terraform.tfvars`, and run `terraform -chdir=infra apply`. The plan should change only the task definition and the service. **Stop if it wants to replace the database.**

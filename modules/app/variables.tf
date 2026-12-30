@@ -122,6 +122,7 @@ variable "overrides" {
     deletion_protection   = optional(bool)
     waf_enabled           = optional(bool)
     waf_rate_limit        = optional(number)
+    waf_count_rules       = optional(set(string))
     monitoring_enabled    = optional(bool)
     vpc_encryption        = optional(string)
   })

@@ -55,9 +55,10 @@ resource "aws_wafv2_web_acl" "this" {
           vendor_name = "AWS"
           name        = rule.key
 
-          # This rule blocks every body over 8 KB, which breaks file uploads. Count it instead.
+          # SizeRestrictions_BODY blocks every body over 8 KB, which breaks file uploads. Count it instead,
+          # along with any rule that the app's own text would trip.
           dynamic "rule_action_override" {
-            for_each = rule.key == "AWSManagedRulesCommonRuleSet" ? ["SizeRestrictions_BODY"] : []
+            for_each = rule.key == "AWSManagedRulesCommonRuleSet" ? setunion(["SizeRestrictions_BODY"], var.waf_count_rules) : []
 
             content {
               name = rule_action_override.value

@@ -121,6 +121,26 @@ variable "waf_rate_limit" {
   type        = number
 }
 
+variable "waf_count_rules" {
+  description = "Rules of AWSManagedRulesCommonRuleSet that only count matches instead of blocking them."
+  type        = set(string)
+  default     = []
+
+  # AWS ignores a name it doesn't know, so a typo would leave the rule blocking.
+  validation {
+    condition = length(setsubtract(var.waf_count_rules, [
+      "CrossSiteScripting_BODY", "CrossSiteScripting_COOKIE", "CrossSiteScripting_QUERYARGUMENTS", "CrossSiteScripting_URIPATH",
+      "EC2MetaDataSSRF_BODY", "EC2MetaDataSSRF_COOKIE", "EC2MetaDataSSRF_QUERYARGUMENTS", "EC2MetaDataSSRF_URIPATH",
+      "GenericLFI_BODY", "GenericLFI_QUERYARGUMENTS", "GenericLFI_URIPATH",
+      "GenericRFI_BODY", "GenericRFI_QUERYARGUMENTS", "GenericRFI_URIPATH",
+      "NoUserAgent_HEADER", "RestrictedExtensions_QUERYARGUMENTS", "RestrictedExtensions_URIPATH",
+      "SizeRestrictions_BODY", "SizeRestrictions_Cookie_HEADER", "SizeRestrictions_QUERYSTRING", "SizeRestrictions_URIPATH",
+      "UserAgent_BadBots_HEADER",
+    ])) == 0
+    error_message = "waf_count_rules may only name rules of AWSManagedRulesCommonRuleSet, such as GenericLFI_BODY."
+  }
+}
+
 variable "spot_enabled" {
   description = "Run tasks above the base mostly on Spot, which is cheaper but can be interrupted."
   type        = bool
