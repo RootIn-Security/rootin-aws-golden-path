@@ -64,8 +64,23 @@ has_boundary(r) if is_string(r.change.after.permissions_boundary)
 
 has_boundary(r) if r.change.after_unknown.permissions_boundary == true
 
+# The profile comes from the cluster's name, which the platform always sets to <name>-<profile>. Asking
+# the app's own variables would miss a profile written directly in its module block.
+profiles contains profile if {
+	some r in planned
+	r.type == "aws_ecs_cluster"
+	some profile in {"dev", "standard", "regulated"}
+	endswith(r.change.after.name, concat("", ["-", profile]))
+}
+
+# Without this, a plan whose profile can't be found would skip the regulated rules in silence.
+deny contains msg if {
+	count(profiles) == 0
+	msg := "cannot tell which profile this plan uses: no ECS cluster is named <name>-<profile>"
+}
+
 # The regulated profile allows overrides, so check what the plan really contains.
-regulated if input.variables.profile.value == "regulated"
+regulated if "regulated" in profiles
 
 deny contains msg if {
 	regulated
