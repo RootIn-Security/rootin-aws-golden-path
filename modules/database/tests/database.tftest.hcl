@@ -62,6 +62,11 @@ run "audit_logs_leave_out_personal_data" {
   }
 
   assert {
+    condition     = { for p in aws_db_parameter_group.this.parameter : p.name => p.value }["log_error_verbosity"] == "terse"
+    error_message = "By default, errors about a rejected row copy the row into the logs."
+  }
+
+  assert {
     condition     = aws_db_instance.this.kms_key_id == var.kms_key_arn && aws_cloudwatch_log_group.postgresql.kms_key_id == var.kms_key_arn && aws_secretsmanager_secret.password.kms_key_id == var.kms_key_arn
     error_message = "The database, its logs and its password must use the given key."
   }
