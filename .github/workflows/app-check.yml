@@ -117,7 +117,14 @@ jobs:
           TF_VAR_region: ${{ inputs.aws-region }}
           TF_VAR_permissions_boundary_arn: arn:aws:iam::${{ secrets.aws-account-id }}:policy/golden-path-app-boundary
         run: |
-          TF_VAR_image=$(bash "$GITHUB_WORKSPACE/platform/scripts/latest-image.sh" "$APP")
+          note=""
+          TF_VAR_image=$(bash "$GITHUB_WORKSPACE/platform/scripts/latest-image.sh" "$APP") || {
+            code=$?
+            [ "$code" -eq 3 ] || exit "$code"
+            # Images are only built from main, so an app's first pull request has none to plan with.
+            TF_VAR_image="$ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com/$APP@sha256:$(printf '0%.0s' {1..64})"
+            note="**No image exists yet,** so this plan uses a placeholder. Merging builds the first one."
+          }
           export TF_VAR_image
           terraform init -input=false \
             -backend-config="bucket=golden-path-tfstate-$ACCOUNT-$AWS_REGION" \
@@ -128,6 +135,7 @@ jobs:
           terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/plan.json"
           {
             echo "### Plan for $APP dev"
+            if [ -n "$note" ]; then echo "$note"; echo; fi
             terraform show -no-color "$RUNNER_TEMP/tfplan" | grep -E '^(Plan:|No changes)' || true
             echo
             echo "<details><summary>Resources</summary>"
