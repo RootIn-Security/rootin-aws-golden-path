@@ -48,6 +48,37 @@ run "waf_blocks_by_default_except_large_bodies" {
   }
 }
 
+run "waf_counts_only_the_rules_you_name" {
+  command = plan
+
+  variables {
+    waf_count_rules = ["CrossSiteScripting_BODY", "GenericLFI_BODY"]
+  }
+
+  assert {
+    condition = toset(flatten([
+      for r in aws_wafv2_web_acl.this[0].rule : [
+        for s in r.statement[0].managed_rule_group_statement : [for o in s.rule_action_override : "${s.name}/${o.name}"]
+      ]
+      ])) == toset([
+      "AWSManagedRulesCommonRuleSet/CrossSiteScripting_BODY",
+      "AWSManagedRulesCommonRuleSet/GenericLFI_BODY",
+      "AWSManagedRulesCommonRuleSet/SizeRestrictions_BODY",
+    ])
+    error_message = "Only the named rules and the body size rule may stop blocking."
+  }
+}
+
+run "waf_rejects_unknown_rules" {
+  command = plan
+
+  variables {
+    waf_count_rules = ["GenericLFI_BODDY"]
+  }
+
+  expect_failures = [var.waf_count_rules]
+}
+
 run "waf_can_be_off" {
   command = plan
 

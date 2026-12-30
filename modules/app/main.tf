@@ -5,6 +5,7 @@ locals {
       waf_enabled           = false
       monitoring_enabled    = false
       waf_rate_limit        = 2000
+      waf_count_rules       = []
       flow_logs_enabled     = false
       container_insights    = false
       log_retention_days    = 7
@@ -30,6 +31,7 @@ locals {
       waf_enabled           = true
       monitoring_enabled    = true
       waf_rate_limit        = 2000
+      waf_count_rules       = []
       flow_logs_enabled     = true
       container_insights    = true
       log_retention_days    = 30
@@ -56,6 +58,7 @@ locals {
       waf_enabled           = true
       monitoring_enabled    = true
       waf_rate_limit        = 2000
+      waf_count_rules       = []
       flow_logs_enabled     = true
       container_insights    = true
       log_retention_days    = 2192 # Six years.
@@ -187,6 +190,7 @@ module "service" {
   domain                   = var.domain
   waf_enabled              = local.settings.waf_enabled
   waf_rate_limit           = local.settings.waf_rate_limit
+  waf_count_rules          = local.settings.waf_count_rules
   permissions_boundary_arn = var.permissions_boundary_arn
   log_retention_days       = local.settings.log_retention_days
 

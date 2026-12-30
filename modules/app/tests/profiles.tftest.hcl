@@ -87,6 +87,20 @@ run "overrides_change_only_what_is_set" {
   }
 }
 
+run "firewall_rules_can_be_counted" {
+  command = plan
+
+  variables {
+    profile   = "dev"
+    overrides = { waf_enabled = true, waf_count_rules = ["GenericLFI_BODY"] }
+  }
+
+  assert {
+    condition     = contains(output.settings.waf_count_rules, "GenericLFI_BODY")
+    error_message = "waf_count_rules should reach the settings."
+  }
+}
+
 run "standard_requires_a_domain" {
   command = plan
 
