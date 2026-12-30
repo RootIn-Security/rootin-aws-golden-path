@@ -142,6 +142,7 @@ jobs:
 
 ## 4. Use them
 
+- **First pull request:** no image exists yet, so the plan uses a placeholder and says so.
 - **Release:** merge to `main`, wait for the Image workflow, then run Deploy.
 - **Roll back:** run Deploy with an older digest. Each Image run shows its digest in the summary. Only images signed by the pipeline deploy, so images you pushed by hand are refused.
 - **Remove:** run Deploy with `destroy`.
