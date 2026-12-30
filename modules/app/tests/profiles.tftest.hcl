@@ -73,6 +73,19 @@ run "works_without_a_database" {
   }
 }
 
+run "no_key_of_its_own_in_dev" {
+  command = plan
+
+  variables {
+    profile = "dev"
+  }
+
+  assert {
+    condition     = output.kms_key_arn == null
+    error_message = "Without a customer-managed key, the output must be null, so secrets use the AWS-managed one."
+  }
+}
+
 run "overrides_change_only_what_is_set" {
   command = plan
 
@@ -148,6 +161,28 @@ run "regulated_is_strict" {
   assert {
     condition     = !output.settings.spot_enabled && output.settings.waf_enabled && length(module.monitoring) == 1
     error_message = "regulated must avoid interruptible tasks, and have a WAF and monitoring."
+  }
+}
+
+run "regulated_shares_its_key" {
+  command = plan
+
+  override_resource {
+    target          = aws_kms_key.this
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/demo" }
+  }
+
+  variables {
+    profile     = "regulated"
+    image       = "example.com/demo@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    alert_email = "security@example.com"
+    domain      = { name = "app.example.com", zone_id = "Z123" }
+  }
+
+  assert {
+    condition     = output.kms_key_arn == "arn:aws:kms:us-east-1:123456789012:key/demo"
+    error_message = "Apps need the key's ARN to encrypt their own secrets."
   }
 }
 
